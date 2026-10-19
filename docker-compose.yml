@@ -1,0 +1,10 @@
+services:
+  web:
+    build: .
+    container_name: avtodiler-web
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    environment:
+      # Backend manzili (mobil ilova ishlatadigan server)
+      BACKEND_URL: http://45.151.122.12:4000

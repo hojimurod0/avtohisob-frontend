@@ -1,0 +1,10 @@
+{
+  "name": "AvtoDiler",
+  "short_name": "AvtoDiler",
+  "description": "Avtosalon uchun mashina ombori, sotuv, nasiya va kassa hisobi",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#F8FAFC",
+  "theme_color": "#059669",
+  "icons": [{ "src": "/logo.png", "sizes": "512x512", "type": "image/png" }]
+}
