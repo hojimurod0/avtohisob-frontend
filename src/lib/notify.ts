@@ -1,3 +1,4 @@
+import { BRAND } from './brand';
 // Yangi bildirishnoma kelganda: ovoz, brauzer xabari (oyna yopiq/fon bo'lsa) va sarlavhadagi son.
 
 export interface NotifyPrefs {
@@ -9,7 +10,7 @@ export interface NotifyPrefs {
   desktop: boolean;
 }
 
-const KEY = 'avtodiler.notify.v1';
+const KEY = 'avtohisob.notify.v1';
 const DEFAULTS: NotifyPrefs = { enabled: true, sound: true, desktop: false };
 
 export function readPrefs(): NotifyPrefs {
@@ -89,7 +90,7 @@ export async function requestDesktopPermission(): Promise<boolean> {
 export function showDesktop(title: string, body: string, onClick: () => void) {
   if (!desktopSupported() || Notification.permission !== 'granted') return;
   try {
-    const n = new Notification(title, { body, icon: '/logo.png', tag: `avtodiler-${title}` });
+    const n = new Notification(title, { body, icon: '/logo.svg', tag: `avtohisob-${title}` });
     n.onclick = () => {
       window.focus();
       onClick();
@@ -100,7 +101,7 @@ export function showDesktop(title: string, body: string, onClick: () => void) {
   }
 }
 
-/** Sarlavhada o'qilmaganlar soni: "(3) AvtoDiler". */
+/** Sarlavhada o'qilmaganlar soni: "(3) AvtoHisob". */
 export function setTitleBadge(count: number) {
-  document.title = count > 0 ? `(${count}) AvtoDiler` : 'AvtoDiler';
+  document.title = count > 0 ? `(${count}) ${BRAND}` : BRAND;
 }

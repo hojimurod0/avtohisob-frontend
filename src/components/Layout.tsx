@@ -1,42 +1,61 @@
+import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, BellRing, Car, ChevronRight, Handshake, Moon, RefreshCw, Sun, Users, Wallet, WifiOff } from 'lucide-react';
-import { IS_MOCK } from '../api';
+import { Bell, BellRing, Car, ChevronRight, Handshake, History, Maximize2, Minimize2, Moon, RefreshCw, Sun, TrendingUp, Users, Wallet, WifiOff } from 'lucide-react';
+import { BRAND } from '../lib/brand';
+import { LogoFull } from './Logo';
 import { useApp } from '../store/app';
 import { useNotifications } from '../store/notifications';
 import { useUi } from '../store/ui';
 import { cx } from '../lib/format';
 import { Button, IconButton, Spinner } from './ui';
 
+// Pastki menyu (telefon) — 5 ta tugma; `short` — pastki menyudagi qisqa nom.
+// Hisobot ikkiga bo'lingan: Nasiya va Naqd. "Avvalgi mashinalar" yon menyuda va Mashinalar sahifasida.
 const NAV = [
-  { to: '/cars', label: 'Mashinalar', icon: Car },
-  { to: '/sell', label: 'Sotish', icon: Handshake },
-  { to: '/clients', label: 'Mijozlar', icon: Users },
-  { to: '/report', label: 'Hisobot', icon: Wallet },
+  { to: '/cars', label: 'Mashinalar', short: 'Mashinalar', icon: Car },
+  { to: '/sell', label: 'Sotish', short: 'Sotish', icon: Handshake },
+  { to: '/clients', label: 'Mijozlar', short: 'Mijozlar', icon: Users },
+  { to: '/hisobot', label: 'Hisobot (naqd, nasiya)', short: 'Hisobot', icon: Wallet },
+  { to: '/foyda', label: 'Foyda va xarajat', short: 'Foyda', icon: TrendingUp },
 ] as const;
 
+const SIDE_NAV = [...NAV, { to: '/legacy', label: 'Avvalgi mashinalar', short: 'Avvalgi', icon: History }] as const;
+
+/** To'liq ekran rejimi (brauzer qo'llasa). Esc bilan chiqilsa ham holat yangilanadi. */
+function useFullscreen() {
+  const [fullscreen, setFullscreen] = useState(() => typeof document !== 'undefined' && !!document.fullscreenElement);
+  useEffect(() => {
+    const onChange = () => setFullscreen(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', onChange);
+    return () => document.removeEventListener('fullscreenchange', onChange);
+  }, []);
+  const canFullscreen = typeof document !== 'undefined' && !!document.documentElement.requestFullscreen;
+  const toggleFullscreen = () => {
+    const req = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    req?.catch(() => undefined);
+  };
+  return { fullscreen, canFullscreen, toggleFullscreen };
+}
+
 export function Layout() {
-  const { overdueSales, user, loadError, loading, reload, settings } = useApp();
+  const { overdueSales, user, loadError, loading, reload } = useApp();
   const { isDark, setTheme } = useUi();
   const { unread } = useNotifications();
   const initial = (user?.name || 'A').slice(0, 1).toUpperCase();
   const nav = useNavigate();
   const loc = useLocation();
   const overdue = overdueSales.length;
-  const dealer = settings?.dealershipName || user?.dealershipName || 'AvtoDiler';
+  const { fullscreen, canFullscreen, toggleFullscreen } = useFullscreen();
 
   return (
     <div className="shell">
       <aside className="sidebar">
-        <button className="brand" onClick={() => nav('/cars')}>
-          <img src="/logo.png" alt="" />
-          <div className="min0">
-            <strong>AvtoDiler</strong>
-            <span className="ellipsis">{dealer}</span>
-          </div>
+        <button className="brand side-brand" onClick={() => nav('/cars')} aria-label={BRAND}>
+          <LogoFull width={196} />
         </button>
         <nav className="side-nav">
-          {NAV.map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={to} className={({ isActive }) => cx('side-link', isActive && 'active', to === '/sell' && 'sell')}>
+          {SIDE_NAV.map(({ to, label, icon: Icon }) => (
+            <NavLink key={to} to={to} className={({ isActive }) => cx('side-link', (isActive || (to === '/hisobot' && /^\/(nasiya|naqd)/.test(loc.pathname))) && 'active', to === '/sell' && 'sell')}>
               <Icon size={20} />
               <span>{label}</span>
               {to === '/clients' && overdue > 0 && <span className="nav-badge">{overdue}</span>}
@@ -49,6 +68,12 @@ export function Layout() {
             <span>Bildirishnomalar</span>
             {unread > 0 && <span className="nav-badge">{unread}</span>}
           </NavLink>
+          {canFullscreen && (
+            <button className="side-link" onClick={toggleFullscreen}>
+              {fullscreen ? <Minimize2 size={20} /> : <Maximize2 size={20} />}
+              <span>{fullscreen ? 'Ekrandan chiqish' : 'To‘liq ekran'}</span>
+            </button>
+          )}
           <button className="side-link" onClick={() => setTheme(isDark ? 'light' : 'dark')}>
             {isDark ? <Sun size={20} /> : <Moon size={20} />}
             <span>{isDark ? 'Yorug‘ rejim' : 'Qorong‘i rejim'}</span>
@@ -67,8 +92,7 @@ export function Layout() {
       <div className="main">
         <div className="topbar">
           <button className="brand small" onClick={() => nav('/cars')}>
-            <img src="/logo.png" alt="" />
-            <strong>AvtoDiler</strong>
+            <LogoFull width={128} />
           </button>
           <div className="row gap-s">
             {loading && <Spinner />}
@@ -84,7 +108,6 @@ export function Layout() {
             </button>
           </div>
         </div>
-        {IS_MOCK && <div className="mock-strip">Sinov rejimi — ma’lumotlar faqat shu brauzerda, serverga yuborilmaydi</div>}
         {loadError && (
           <div className="load-error">
             <WifiOff size={18} />
@@ -100,13 +123,13 @@ export function Layout() {
       </div>
 
       <nav className="bottom-nav">
-        {NAV.map(({ to, label, icon: Icon }) => (
-          <NavLink key={to} to={to} className={({ isActive }) => cx('bottom-link', isActive && 'active')}>
+        {NAV.map(({ to, short, icon: Icon }) => (
+          <NavLink key={to} to={to} className={({ isActive }) => cx('bottom-link', (isActive || (to === '/hisobot' && /^\/(nasiya|naqd)/.test(loc.pathname))) && 'active')}>
             <span className="bottom-icon">
               <Icon size={22} />
               {to === '/clients' && overdue > 0 && <span className="nav-badge dot">{overdue}</span>}
             </span>
-            <span>{label}</span>
+            <span>{short}</span>
           </NavLink>
         ))}
       </nav>

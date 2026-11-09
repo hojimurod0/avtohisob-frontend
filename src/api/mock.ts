@@ -2,15 +2,17 @@
 // Dizayn va sahifalarni internet/serversiz tekshirish uchun. Ishlab chiqarishda ishlatilmaydi.
 import { addMonths, today } from '../lib/dates';
 import { calculatePlan, summarizeSale } from '../lib/installment';
-import { formatUzPlate, plateForApi } from '../lib/plate';
+import { carPlatePayload, formatUzPlate, normalizePlate } from '../lib/plate';
 import { AppError } from './http';
 import type { AppNotification, Car, DataSnapshot, Expense, Payment, Repository, Sale, Settings } from './types';
 
-const KEY = 'avtodiler.mock.v1';
-const SESSION = 'avtodiler.mock.session';
+const KEY = 'avtohisob.mock.v5-round';
+const SESSION = 'avtohisob.mock.session';
 
 interface DB extends DataSnapshot {
   expenses: Expense[];
+  /** Serverdagi kabi xom raqam (masalan "RAQAMSIZK9X2QA") — takrorlanishni tekshirish uchun. */
+  plates?: Record<string, string>;
   settings: Settings;
   seq: number;
   receipt: number;
@@ -31,7 +33,7 @@ function seed(): DB {
     receipt: 0,
   };
   const car = (model: string, year: number, plate: string, created: string, status: Car['status'] = 'stock'): Car => {
-    const c: Car = { id: `c${++db.seq}`, model, year, plate: formatUzPlate(plate), status, price: 0, totalExpenses: 0, createdAt: created };
+    const c: Car = { id: `c${++db.seq}`, model, year, plate: formatUzPlate(plate), status, price: 0, purchasePrice: 0, totalExpenses: 0, createdAt: created };
     db.cars.push(c);
     return c;
   };
@@ -63,6 +65,10 @@ function seed(): DB {
       car: { model: c.model, plate: c.plate, year: c.year },
       buyerName: buyer,
       buyerPhone: phone,
+      passportNumber: '',
+      passportPinfl: '',
+      passportPhoto: '',
+      passportPhotoBack: '',
       type,
       saleDate: date,
       price,
@@ -85,28 +91,53 @@ function seed(): DB {
     return s;
   };
 
-  const k5 = car('Kia K5 GT-Line', 2023, '01A505KK', ago(1));
-  expense(k5, 'Mashina olingan narxi', 280_000_000, ago(1));
-  car('Tracker', 2024, '01B777AA', ago(0));
-  car('BYD Song Plus', 2024, 'RAQAMSIZ', t);
-  const cobalt = car('Cobalt', 2022, '10C123BA', ago(6), 'sold');
-  expense(cobalt, 'Mashina olingan narxi', 110_000_000, ago(6));
-  expense(cobalt, 'Ta’mir', 3_500_000, ago(6));
-  const s1 = sell(cobalt, 'Abror Toshmatov', '+998935554411', 'plan', ago(5), 150_000_000, 30_000_000, 12);
-  pay(s1, 10_000_000, ago(4));
-  pay(s1, 10_000_000, ago(3));
-  const gentra = car('Gentra', 2021, '01D456CC', ago(3), 'sold');
-  expense(gentra, 'Mashina olingan narxi', 120_000_000, ago(3));
-  const s2 = sell(gentra, 'Sardor Karimov', '+998901234567', 'plan', ago(2), 140_000_000, 20_000_000, 6);
-  pay(s2, 20_000_000, ago(1));
-  const malibu = car('Malibu 2', 2020, '40E888DD', ago(2), 'sold');
-  expense(malibu, 'Mashina olingan narxi', 190_000_000, ago(2));
-  sell(malibu, 'Dilshod Rahimov', '+998977778899', 'cash', ago(0), 215_000_000);
-  const nexia = car('Nexia 3', 2019, '01F321EE', ago(4), 'sold');
-  const s4 = sell(nexia, 'Ali Valiyev', '+998909998877', 'plan', ago(3), 90_000_000, 0, 3);
-  pay(s4, 90_000_000, ago(1));
-  const spark = car('Spark', 2021, '01G654FF', ago(1), 'sold');
-  sell(spark, 'Jasur Olimov', '', 'plan', addMonths(t, -1).slice(0, 8) + t.slice(8), 80_000_000, 10_000_000, 7);
+  // Namunaviy avtosalon (narxlar — O'zbekiston bozori, 2026-yil oktabr, dollarda):
+  // olingan narx bozordan biroz past, sotilgan narx bozor narxiga yaqin. Summalar yaxlit:
+  // (narx − boshlang'ich) oylarga qoldiqsiz bo'linadi — oylik to'lov butun son chiqadi.
+  const bought = (c: Car, amount: number, seller: string, date: string) => {
+    c.sellerName = seller;
+    expense(c, 'Mashina olingan narxi', amount, date);
+  };
+  const monthlyPays = (s: Sale, count: number) => {
+    const plan = calculatePlan(s.price, s.downPayment, s.months);
+    for (let i = 1; i <= count; i++) pay(s, plan.monthly, addMonths(s.saleDate, i));
+  };
+  const thisMonthStart = `${t.slice(0, 8)}01`;
+
+  // 1) QARZDOR — Gentra, nasiya 10 oy: 1-oyni to'ladi, 2- va 3-oy to'lanmagan.
+  const gentra = car('Gentra', 2023, '01D456CC', ago(5), 'sold');
+  bought(gentra, 11_000, 'Bekzod Yusupov', ago(5));
+  expense(gentra, 'Ta’mir', 200, ago(5));
+  const sGentra = sell(gentra, 'Abror Toshmatov', '+998935554411', 'plan', ago(4), 13_000, 3_000, 10);
+  monthlyPays(sGentra, 1);
+
+  // 2) NASIYA, o'z vaqtida — Cobalt, 12 oy: o'tgan 4 oyni to'lagan, bugun navbatdagi to'lov kuni.
+  const cobalt = car('Cobalt', 2023, '10C123BA', ago(6), 'sold');
+  bought(cobalt, 10_000, 'Otabek Rahimov', ago(6));
+  const sCobalt = sell(cobalt, 'Sardor Karimov', '+998901234567', 'plan', ago(5), 12_000, 3_000, 12);
+  monthlyPays(sCobalt, 4);
+
+  // 3) NASIYA, o'z vaqtida — Onix, 10 oy: 1-oyni to'lagan.
+  const onix = car('Onix', 2024, '01E777EA', ago(3), 'sold');
+  bought(onix, 12_000, 'Javohir Aliyev', ago(3));
+  expense(onix, 'Polirovka va tonirovka', 200, ago(3));
+  const sOnix = sell(onix, 'Dilnoza Ergasheva', '+998977778899', 'plan', ago(2), 14_000, 4_000, 10);
+  monthlyPays(sOnix, 1);
+
+  // 4) NAQD sotilgan — Damas, shu oyda.
+  const damas = car('Damas', 2022, '40F321FE', ago(1), 'sold');
+  bought(damas, 5_500, 'Ulug‘bek Norov', ago(1));
+  expense(damas, 'Hujjat rasmiylashtirish', 100, ago(1));
+  sell(damas, 'Jasur Olimov', '+998909998877', 'cash', thisMonthStart, 6_500);
+
+  // 5-6) OMBORDA — Lacetti va Labo, sotish narxi belgilangan.
+  const lacetti = car('Lacetti', 2013, '01G654FF', ago(1));
+  bought(lacetti, 6_000, 'Sherzod Qodirov', ago(1));
+  expense(lacetti, 'Bo‘yoq ishlari', 200, ago(1));
+  lacetti.price = 7_000;
+  const labo = car('Labo', 2023, '01H808HA', t);
+  bought(labo, 6_500, 'Farhod Ismoilov', t);
+  labo.price = 7_500;
   return db;
 }
 
@@ -176,15 +207,27 @@ export function createMockRepository(): Repository {
     getCashReport: async () => null,
 
     async saveCar(d) {
+      // Server qoidasi: omborda bir xil raqamli ikkita mashina bo'lmaydi (409 CAR_ALREADY_IN_STOCK).
+      const raw = carPlatePayload(d.plate, !d.id);
+      const rawOf = (c: Car) => db.plates?.[c.id] ?? normalizePlate(c.plate === 'Raqamsiz' ? 'RAQAMSIZ' : c.plate);
+      if (raw !== null && db.cars.some((c) => c.id !== d.id && c.status === 'stock' && rawOf(c) === raw)) {
+        throw new AppError('Bu davlat raqamli mashina omborda mavjud', 409);
+      }
+      db.plates ??= {};
       if (d.id) {
         const c = db.cars.find((x) => x.id === d.id);
         if (!c) throw new AppError('Mashina topilmadi', 404);
         if (c.status === 'sold') throw new AppError('Sotilgan mashinani tahrirlab bo‘lmaydi', 409);
-        Object.assign(c, { model: d.model.trim(), year: d.year, plate: formatUzPlate(plateForApi(d.plate)), price: d.price });
+        Object.assign(c, { model: d.model.trim(), year: d.year, price: d.price, sellerName: d.sellerName ?? '', sellerPhone: d.sellerPhone ?? '' });
+        if (raw !== null) {
+          c.plate = formatUzPlate(raw);
+          db.plates[c.id] = raw;
+        }
         commit();
         return delay({ ...c });
       }
-      const c: Car = { id: `c${++db.seq}`, model: d.model.trim(), year: d.year, plate: formatUzPlate(plateForApi(d.plate)), status: 'stock', price: d.price, totalExpenses: 0, createdAt: today() };
+      const c: Car = { id: `c${++db.seq}`, model: d.model.trim(), year: d.year, plate: formatUzPlate(raw ?? ''), status: 'stock', price: d.price, purchasePrice: 0, totalExpenses: 0, createdAt: d.createdAt ?? today(), sellerName: d.sellerName ?? '', sellerPhone: d.sellerPhone ?? '' };
+      db.plates[c.id] = raw ?? '';
       db.cars.unshift(c);
       commit();
       return delay({ ...c });
@@ -220,6 +263,10 @@ export function createMockRepository(): Repository {
         car: { model: c.model, plate: c.plate, year: c.year },
         buyerName: d.buyerName.trim(),
         buyerPhone: d.buyerPhone,
+        passportNumber: d.passportNumber ?? '',
+        passportPinfl: d.passportPinfl ?? '',
+        passportPhoto: d.passportPhotoFile ? URL.createObjectURL(d.passportPhotoFile) : '',
+        passportPhotoBack: d.passportPhotoBackFile ? URL.createObjectURL(d.passportPhotoBackFile) : '',
         type: d.type,
         saleDate: d.saleDate,
         price: d.price,
@@ -231,6 +278,8 @@ export function createMockRepository(): Repository {
         lastPayment: isPlanSale ? plan.lastMonthly : 0,
         financed: isPlanSale ? plan.financed : 0,
         note: d.note,
+        legacy: !!d.legacy,
+        customSchedule: isPlanSale && d.customSchedule?.length ? d.customSchedule : null,
         promiseDate: null,
         promiseNote: '',
         status: 'active',
@@ -266,9 +315,23 @@ export function createMockRepository(): Repository {
       });
       commit();
     },
-    async updatePromise(saleId, promiseDate, note) {
-      Object.assign(sale(saleId), { promiseDate, promiseNote: note });
+    async updatePassport(saleId, number, pinfl) {
+      const s = sale(saleId);
+      s.passportNumber = number.trim();
+      s.passportPinfl = pinfl.trim();
       commit();
+      return delay({ ...s });
+    },
+    async uploadPassportPhoto(saleId, side, file) {
+      const s = sale(saleId);
+      const url = URL.createObjectURL(file);
+      if (side === 'back') {
+        s.passportPhotoBack = url;
+      } else {
+        s.passportPhoto = url;
+      }
+      commit();
+      return delay(undefined);
     },
     async addPayment(p) {
       const s = sale(p.saleId);
@@ -296,7 +359,7 @@ export function createMockRepository(): Repository {
       notifCalls++;
       if (notifCalls > 1 && notifCalls % 2 === 0) {
         const s = db.sales[notifCalls % Math.max(1, db.sales.length)];
-        notifs.unshift({ id: `n${Date.now()}`, title: 'To‘lov qabul qilindi', body: `${s?.buyerName ?? 'Mijoz'} — 5 000 000 so‘m (Naqd)`, type: 'payment_received', isRead: false, saleId: s?.id ?? null, createdAt: new Date().toISOString() });
+        notifs.unshift({ id: `n${Date.now()}`, title: 'To‘lov qabul qilindi', body: `${s?.buyerName ?? 'Mijoz'} — 450 (Naqd)`, type: 'payment_received', isRead: false, saleId: s?.id ?? null, createdAt: new Date().toISOString() });
       }
       return delay(notifs.map((n) => ({ ...n })));
     },
@@ -304,8 +367,34 @@ export function createMockRepository(): Repository {
       const n = notifs.find((x) => x.id === id);
       if (n) n.isRead = true;
     },
+    async updateCarSeller(id, name, phone) {
+      const c = db.cars.find((x) => x.id === id);
+      if (c) Object.assign(c, { sellerName: name.trim(), sellerPhone: phone.trim() });
+      commit();
+    },
     async markAllNotificationsRead() {
       for (const n of notifs) n.isRead = true;
+    },
+    async createLegacySale(d) {
+      const isPlan = d.schedule.length > 0;
+      const car = await this.saveCar({ model: d.model, year: d.year, plate: d.plate, price: d.price, sellerName: d.sellerName, sellerPhone: d.sellerPhone, createdAt: d.saleDate });
+      const saleId = await this.createSale({
+        carId: car.id,
+        buyerName: d.buyerName,
+        buyerPhone: d.buyerPhone,
+        type: isPlan ? 'plan' : 'cash',
+        saleDate: d.saleDate,
+        price: d.price,
+        downPayment: isPlan ? d.downPayment : d.price,
+        months: isPlan ? d.months : 0,
+        firstDueDate: d.firstDueDate ?? d.saleDate,
+        note: d.note ?? '',
+        legacy: true,
+        customSchedule: isPlan ? d.schedule.map(({ dueDate, amount }) => ({ dueDate, amount })) : null,
+      });
+      for (const [i, r] of d.schedule.entries())
+        if (r.paid) await this.addPayment({ saleId, amount: r.amount, date: r.dueDate, method: 'cash', note: `${i + 1}-oy (avvalgi)` });
+      return saleId;
     },
   };
 }

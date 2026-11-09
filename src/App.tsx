@@ -1,6 +1,7 @@
 import { Component, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
+import { LogoFull } from './components/Logo';
 import { Spinner } from './components/ui';
 import { useApp } from './store/app';
 import LoginPage from './pages/LoginPage';
@@ -11,11 +12,14 @@ import SellPage from './pages/SellPage';
 import SoldPage from './pages/SoldPage';
 import ClientsPage from './pages/ClientsPage';
 import ContractPage from './pages/ContractPage';
-import ReportPage from './pages/ReportPage';
-import ReportListPage from './pages/ReportListPage';
-import ProfitPage from './pages/ProfitPage';
 import NotificationsPage from './pages/NotificationsPage';
 import SettingsPage from './pages/SettingsPage';
+import IncomePage from './pages/IncomePage';
+import NasiyaReportPage from './pages/NasiyaReportPage';
+import LegacyPage from './pages/LegacyPage';
+import LegacyFormPage from './pages/LegacyFormPage';
+import ProfitPage from './pages/ProfitPage';
+import ReportAllPage from './pages/ReportAllPage';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
@@ -42,8 +46,7 @@ export default function App() {
   if (status === 'checking')
     return (
       <div className="splash">
-        <img src="/logo.png" alt="" width={72} height={72} />
-        <strong>AvtoDiler</strong>
+        <LogoFull width={240} />
         <Spinner size={24} />
       </div>
     );
@@ -60,6 +63,8 @@ export default function App() {
       <Routes>
         <Route element={<Layout />}>
           <Route index element={<Navigate to="/cars" replace />} />
+          <Route path="dashboard" element={<Navigate to="/cars" replace />} />
+          <Route path="foyda" element={<ProfitPage />} />
           <Route path="cars" element={<CarsPage />} />
           <Route path="cars/new" element={<CarFormPage />} />
           <Route path="cars/:id" element={<CarDetailPage />} />
@@ -68,9 +73,13 @@ export default function App() {
           <Route path="sold/:saleId" element={<SoldPage />} />
           <Route path="clients" element={<ClientsPage />} />
           <Route path="clients/:saleId" element={<ContractPage />} />
-          <Route path="report" element={<ReportPage />} />
-          <Route path="report/profit" element={<ProfitPage />} />
-          <Route path="report/:kind" element={<ReportListPage />} />
+          <Route path="nasiya" element={<NasiyaReportPage />} />
+          <Route path="naqd" element={<IncomePage />} />
+          <Route path="hisobot" element={<ReportAllPage />} />
+          <Route path="income" element={<Navigate to="/nasiya" replace />} />
+          <Route path="legacy" element={<LegacyPage />} />
+          <Route path="legacy/new" element={<LegacyFormPage />} />
+          <Route path="report/*" element={<Navigate to="/nasiya" replace />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="*" element={<Navigate to="/cars" replace />} />

@@ -2,31 +2,60 @@ import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { CheckCircle2, FileText, MessageSquare, Send, User } from 'lucide-react';
 import { ShareModal } from '../components/ShareModal';
-import { Button, Card, Empty, KV, Pill } from '../components/ui';
+import { Button, Card, Empty, KV, Pill, Skeleton } from '../components/ui';
 import { formatDate } from '../lib/dates';
 import { formatMoney } from '../lib/format';
 import { initialDownPaid, isPlan } from '../lib/installment';
 import { plateText } from '../lib/plate';
 import { accountantSaleText, saleConfirmationSms } from '../lib/texts';
+import { isCashLike } from '../lib/legacy';
+import { BRAND } from '../lib/brand';
 import { useApp } from '../store/app';
 
 export default function SoldPage() {
   const { saleId = '' } = useParams();
-  const { saleById, carById, summaryOf, settings, user } = useApp();
+  const { saleById, carById, summaryOf, settings, user, loading, lastLoaded } = useApp();
   const nav = useNavigate();
   const [share, setShare] = useState<'buyer' | 'accountant' | null>(null);
   const sale = saleById(saleId);
 
-  if (!sale)
+  if (!sale) {
+    if (loading && !lastLoaded) {
+      return (
+        <div className="page narrow" aria-busy="true" aria-label="Yuklanmoqda...">
+          <div className="sold-hero">
+            <Skeleton width={84} height={84} circle />
+            <Skeleton width={200} height={28} style={{ marginTop: 12 }} />
+            <Skeleton width={280} height={16} />
+          </div>
+          <Card className="skeleton-card">
+            <div className="row between center-y">
+              <Skeleton width={180} height={22} />
+              <Skeleton width={70} height={24} pill />
+            </div>
+            <div className="kv-list" style={{ marginTop: 16 }}>
+              {Array.from({ length: 4 }, (_, i) => (
+                <div key={i} className="kv">
+                  <Skeleton width={110} height={15} />
+                  <Skeleton width={130} height={15} />
+                </div>
+              ))}
+            </div>
+          </Card>
+        </div>
+      );
+    }
     return (
       <div className="page">
         <Empty icon={<FileText size={32} />} title="Shartnoma topilmadi" action={<Button onClick={() => nav('/clients')}>Mijozlar</Button>} />
       </div>
     );
+  }
+
 
   const car = carById(sale.carId);
   const s = summaryOf(sale);
-  const dealer = settings?.dealershipName || user?.dealershipName || 'AvtoDiler';
+  const dealer = settings?.dealershipName || user?.dealershipName || BRAND;
 
   return (
     <div className="page narrow">
@@ -53,12 +82,12 @@ export default function SoldPage() {
           <b>{sale.buyerName}</b>
         </div>
         <div className="kv-list">
-          <KV strong k="Kelishilgan narx" v={`${formatMoney(sale.price)} so‘m`} />
+          <KV strong k="Kelishilgan narx" v={`${formatMoney(sale.price)}`} />
           {isPlan(sale) ? (
             <>
-              <KV k="Boshlang‘ich to‘lov" v={`${formatMoney(initialDownPaid(sale))} so‘m`} />
-              <KV k="Oylik to‘lov" v={`${formatMoney(sale.monthlyPayment)} so‘m (${sale.months} oy)`} />
-              <KV k="Qolgan qarz" v={`${formatMoney(s.remaining)} so‘m`} tone="warn" />
+              <KV k="Boshlang‘ich to‘lov" v={`${formatMoney(initialDownPaid(sale))}`} />
+              <KV k="Oylik to‘lov" v={`${formatMoney(sale.monthlyPayment)} (${sale.months} oy)`} />
+              <KV k="Qolgan qarz" v={`${formatMoney(s.remaining)}`} tone="warn" />
               {s.schedule[0] && <KV k="Birinchi to‘lov" v={formatDate(s.schedule[0].dueDate)} />}
             </>
           ) : (
@@ -77,7 +106,7 @@ export default function SoldPage() {
         <Button variant="outline" onClick={() => nav(`/clients/${sale.id}`)}>
           Mijoz sahifasi
         </Button>
-        <Button onClick={() => nav(`/clients?tab=${isPlan(sale) ? 'plan' : 'cash'}`)}>Tayyor</Button>
+        <Button onClick={() => nav(`/clients?tab=${isCashLike(sale) ? 'cash' : 'plan'}`)}>Tayyor</Button>
       </div>
 
       {share === 'buyer' && <ShareModal title="Xaridorga SMS" text={saleConfirmationSms(sale, s, car, dealer)} phone={sale.buyerPhone} phoneLabel="Xaridor" onClose={() => setShare(null)} />}

@@ -34,7 +34,7 @@ export interface Tokens {
   refreshToken: string | null;
 }
 
-const TOKENS_KEY = 'avtodiler.tokens.v3';
+const TOKENS_KEY = 'avtohisob.tokens.v3';
 
 export const tokenStore = {
   get(): Tokens | null {
@@ -95,20 +95,83 @@ function detailsOf(json: Json | null): string[] {
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/**
+ * URL ni xavfsiz shaklga keltiradi:
+ * 1. Agar brauzer HTTPS da bo'lsa (masalan Vercel) va backend HTTP bo'lsa,
+ *    Mixed Content xatoligining oldini olish uchun relative proxy yo'liga o'tkazadi.
+ * 2. Kelajakda backend HTTPS ga o'tsa (https://api.avtohisob.uz), uni ham to'g'ri qabul qiladi.
+ */
+export function toSafeApiUrl(baseUrl: string, path: string): string {
+  if (!path) return baseUrl;
+  if (path.startsWith('blob:') || path.startsWith('data:')) return path;
+
+  // Agar path allaqachon to'liq URL bo'lsa
+  if (/^https?:\/\//i.test(path)) {
+    try {
+      const u = new URL(path);
+      if (typeof window !== 'undefined' && window.location.protocol === 'https:' && u.protocol === 'http:') {
+        return u.pathname + u.search;
+      }
+      return path;
+    } catch {
+      return path;
+    }
+  }
+
+  // Agar baseUrl to'liq http bo'lsa va sahifa https bo'lsa
+  if (/^http:\/\//i.test(baseUrl) && typeof window !== 'undefined' && window.location.protocol === 'https:') {
+    try {
+      const u = new URL(baseUrl);
+      const cleanPath = path.startsWith('/') ? path : `/${path}`;
+      return `${u.pathname.replace(/\/+$/, '')}${cleanPath}`;
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const cleanBase = baseUrl.replace(/\/+$/, '');
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  return `${cleanBase}${cleanPath}`;
+}
+
+/** Media (pasport rasmlari va h.k.) manzillarini Mixed Content bo'lmaydigan xavfsiz URL ga aylantirish */
+export function resolveMediaUrl(path: string, apiPrefix = '/api/v1'): string {
+  if (!path) return '';
+  if (path.startsWith('blob:') || path.startsWith('data:')) return path;
+
+  if (/^https?:\/\//i.test(path)) {
+    try {
+      const u = new URL(path);
+      if (typeof window !== 'undefined' && window.location.protocol === 'https:' && u.protocol === 'http:') {
+        return u.pathname + u.search;
+      }
+      return path;
+    } catch {
+      return path;
+    }
+  }
+
+  const clean = path.startsWith('/') ? path : `/${path}`;
+  if (clean.startsWith('/api/') || clean.startsWith('/uploads/')) return clean;
+  return `${apiPrefix.replace(/\/+$/, '')}${clean}`;
+}
+
 export function createHttp(baseUrl: string, onUnauthorized: () => void) {
   let refreshing: Promise<string | null> | null = null;
 
   async function raw(method: string, path: string, body: unknown, token: string | null, retried = false): Promise<unknown> {
     let res: Response;
+    const isFormData = typeof FormData !== 'undefined' && body instanceof FormData;
+    const url = toSafeApiUrl(baseUrl, path);
     try {
-      res = await fetch(`${baseUrl}${path}`, {
+      res = await fetch(url, {
         method,
         headers: {
           Accept: 'application/json',
-          ...(body !== undefined ? { 'Content-Type': 'application/json; charset=UTF-8' } : {}),
+          ...(body !== undefined && !isFormData ? { 'Content-Type': 'application/json; charset=UTF-8' } : {}),
           ...(token ? { Authorization: `Bearer ${token}` } : {}),
         },
-        body: body !== undefined ? JSON.stringify(body) : undefined,
+        body: body !== undefined ? (isFormData ? body : JSON.stringify(body)) : undefined,
       });
     } catch {
       throw new AppError(messageForStatus(0), 0);
@@ -131,7 +194,9 @@ export function createHttp(baseUrl: string, onUnauthorized: () => void) {
       const details = detailsOf(json);
       const msg = typeof json?.message === 'string' ? json.message : Array.isArray(json?.message) ? (json.message as string[]).join('. ') : '';
       const status = res.ok ? 400 : res.status;
-      throw new AppError(messageForStatus(status, details.length && !msg ? details.join('. ') : msg), status, details);
+      // "Validatsiya xatoligi" kabi umumiy xabar o'rniga aniq sababni ko'rsatamiz (masalan: "Yili kiritilishi shart").
+      const generic = !msg || /^validatsiya xatoligi$/i.test(msg.trim());
+      throw new AppError(messageForStatus(status, details.length && generic ? details.join('. ') : msg), status, details);
     }
     return unwrap(json);
   }

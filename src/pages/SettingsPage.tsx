@@ -6,6 +6,7 @@ import { errorText } from '../api/http';
 import { resetMock } from '../api/mock';
 import { Avatar, Banner, Button, Card, IconButton, PageHeader, PhoneField, TextField } from '../components/ui';
 import { formatPhone, isValidPhone, phoneDigits } from '../lib/format';
+import { BRAND } from '../lib/brand';
 import { useApp } from '../store/app';
 import { useUi } from '../store/ui';
 
@@ -128,8 +129,8 @@ export default function SettingsPage() {
       </div>
 
       <p className="muted small center">
-        AvtoDiler veb · versiya {APP_VERSION}
-        {IS_MOCK && ' · Sinov rejimi'}
+        {BRAND} · versiya {APP_VERSION}
+
       </p>
       {IS_MOCK && (
         <Button

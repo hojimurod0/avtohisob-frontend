@@ -62,13 +62,13 @@ export function ReceivePayment({ sale, summary, onClose }: { sale: Sale; summary
       <Modal title="To‘lov qabul qilindi" onClose={onClose} footer={<Button onClick={onClose}>Tayyor</Button>}>
         <div className="receipt">
           <CheckCircle2 size={40} className="t-ok" />
-          <strong>{formatMoney(done.amount)} so‘m</strong>
+          <strong>{formatMoney(done.amount)}</strong>
           <span className="muted">{sale.buyerName}</span>
           <div className="kv-list">
             {done.receipt && <KV k="Kvitansiya" v={done.receipt} />}
             <KV k="Sana" v={formatDate(date)} />
             <KV k="Usul" v={method === 'cash' ? 'Naqd' : method === 'card' ? 'Karta' : 'O‘tkazma'} />
-            <KV strong k="Qoldiq qarz" v={`${formatMoney(Math.max(0, done.remaining))} so‘m`} tone={done.remaining <= 0 ? 'ok' : 'warn'} />
+            <KV strong k="Qoldiq qarz" v={`${formatMoney(Math.max(0, done.remaining))}`} tone={done.remaining <= 0 ? 'ok' : 'warn'} />
           </div>
           {done.remaining <= 0 && <Banner tone="ok">Qarz to‘liq yopildi!</Banner>}
         </div>
@@ -103,12 +103,12 @@ export function ReceivePayment({ sale, summary, onClose }: { sale: Sale; summary
         <span className="muted small">{sale.buyerName}</span>
         <div className="row between">
           <span>Qoldiq qarz</span>
-          <b>{formatMoney(summary.remaining)} so‘m</b>
+          <b>{formatMoney(summary.remaining)}</b>
         </div>
         {summary.isOverdue && (
           <div className="row between t-bad">
             <span>Kechikkan</span>
-            <b>{formatMoney(summary.overdueAmount)} so‘m</b>
+            <b>{formatMoney(summary.overdueAmount)}</b>
           </div>
         )}
       </div>

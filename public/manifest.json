@@ -1,10 +1,10 @@
 {
-  "name": "AvtoDiler",
-  "short_name": "AvtoDiler",
-  "description": "Avtosalon uchun mashina ombori, sotuv, nasiya va kassa hisobi",
+  "name": "AvtoHisob",
+  "short_name": "AvtoHisob",
+  "description": "Avtosalon boshqaruvi: ombor, sotuv, nasiya, tannarx va sof foyda hisobi",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#F8FAFC",
-  "theme_color": "#059669",
-  "icons": [{ "src": "/logo.png", "sizes": "512x512", "type": "image/png" }]
+  "background_color": "#F3F5F8",
+  "theme_color": "#2F6BD3",
+  "icons": [{ "src": "/logo.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
 }

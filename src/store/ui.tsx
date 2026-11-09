@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 
 export type ThemeMode = 'system' | 'light' | 'dark';
-const THEME_KEY = 'avtodiler.theme';
+const THEME_KEY = 'avtohisob.theme';
 
 interface Toast {
   id: number;
@@ -31,9 +31,9 @@ const Ctx = createContext<UiState | null>(null);
 function readTheme(): ThemeMode {
   try {
     const v = localStorage.getItem(THEME_KEY);
-    return v === 'light' || v === 'dark' ? v : 'system';
+    return v === 'light' || v === 'dark' ? v : 'light';
   } catch {
-    return 'system';
+    return 'light';
   }
 }
 
@@ -54,7 +54,7 @@ export function UiProvider({ children }: { children: ReactNode }) {
   const isDark = theme === 'dark' || (theme === 'system' && systemDark);
   useEffect(() => {
     document.documentElement.dataset.theme = isDark ? 'dark' : 'light';
-    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isDark ? '#0D1117' : '#F8FAFC');
+    document.querySelector('meta[name="theme-color"]')?.setAttribute('content', isDark ? '#12171F' : '#F3F5F8');
   }, [isDark]);
 
   const setTheme = useCallback((m: ThemeMode) => {

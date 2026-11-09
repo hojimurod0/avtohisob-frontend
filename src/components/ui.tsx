@@ -1,9 +1,9 @@
 import { useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode } from 'react';
-import { Loader2, Search, X } from 'lucide-react';
-import { cx, formatMoney, formatPhoneInput, initials, parseMoney, phoneDigits } from '../lib/format';
+import { CalendarDays, Loader2, Search, X } from 'lucide-react';
+import { cx, formatMoney, formatNumber, formatPhoneInput, initials, parseMoney, phoneDigits } from '../lib/format';
 import { livePlate, NO_PLATE } from '../lib/plate';
 
-export type Tone = 'ok' | 'warn' | 'bad' | 'muted' | 'accent';
+export type Tone = 'ok' | 'warn' | 'bad' | 'muted' | 'accent' | 'closed';
 
 export function Spinner({ size = 18 }: { size?: number }) {
   return <Loader2 size={size} className="spin" aria-hidden />;
@@ -19,7 +19,7 @@ export function Button({
   ...rest
 }: {
   children?: ReactNode;
-  variant?: 'primary' | 'ghost' | 'outline' | 'danger' | 'soft' | 'dark';
+  variant?: 'primary' | 'ghost' | 'outline' | 'danger' | 'soft' | 'dark' | 'gold';
   icon?: ReactNode;
   loading?: boolean;
   block?: boolean;
@@ -159,11 +159,11 @@ export function Field({ label, required, error, hint, children, htmlFor }: { lab
 
 type InputProps = Omit<InputHTMLAttributes<HTMLInputElement>, 'onChange' | 'value'>;
 
-export function TextField({ label, required, error, hint, value, onChange, ...rest }: { label: string; required?: boolean; error?: string | null; hint?: ReactNode; value: string; onChange: (v: string) => void } & InputProps) {
+export function TextField({ label, required, error, hint, value, onChange, className, ...rest }: { label: string; required?: boolean; error?: string | null; hint?: ReactNode; value: string; onChange: (v: string) => void } & InputProps) {
   const id = useId();
   return (
     <Field label={label} required={required} error={error} hint={hint} htmlFor={id}>
-      <input id={id} className="input" value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} {...rest} />
+      <input id={id} className={className ? `input ${className}` : 'input'} value={value} onChange={(e) => onChange(e.target.value)} aria-invalid={!!error} {...rest} />
     </Field>
   );
 }
@@ -178,13 +178,13 @@ export function MoneyField({ label, required, error, hint, value, onChange, auto
           className="input money"
           inputMode="numeric"
           autoComplete="off"
-          value={value ? formatMoney(value) : ''}
+          value={value ? formatNumber(value) : ''}
           placeholder={placeholder}
           autoFocus={autoFocus}
           aria-invalid={!!error}
           onChange={(e) => onChange(Math.min(parseMoney(e.target.value), 99_999_999_999))}
         />
-        <span className="suffix">so‘m</span>
+        <span className="suffix">$</span>
       </div>
     </Field>
   );
@@ -232,11 +232,96 @@ export function PhoneField({ label, required, error, value, onChange, hint }: { 
   );
 }
 
+/** "2026-11-06" → "06.11.2026" */
+const isoToUz = (iso: string) => (/^\d{4}-\d{2}-\d{2}$/.test(iso) ? `${iso.slice(8, 10)}.${iso.slice(5, 7)}.${iso.slice(0, 4)}` : '');
+
+/** Yozilayotgan matnni "kk.oo.yyyy" ko'rinishiga keltiradi. */
+function maskUzDate(raw: string): string {
+  const d = raw.replace(/\D/g, '').slice(0, 8);
+  if (d.length <= 2) return d;
+  if (d.length <= 4) return `${d.slice(0, 2)}.${d.slice(2)}`;
+  return `${d.slice(0, 2)}.${d.slice(2, 4)}.${d.slice(4)}`;
+}
+
+/** "06.11.2026" → "2026-11-06" (haqiqiy sana bo'lmasa — null). */
+function uzToIso(text: string): string | null {
+  const m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(text);
+  if (!m) return null;
+  const [, dd, mm, yyyy] = m;
+  const dt = new Date(Number(yyyy), Number(mm) - 1, Number(dd));
+  if (dt.getFullYear() !== Number(yyyy) || dt.getMonth() !== Number(mm) - 1 || dt.getDate() !== Number(dd)) return null;
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+/** Sana: o'zbekcha "06.11.2026" ko'rinishida yoziladi, yonidagi tugma kalendarni ochadi. Qiymat — "YYYY-MM-DD". */
 export function DateField({ label, required, error, value, onChange, min, max, hint }: { label: string; required?: boolean; error?: string | null; value: string; onChange: (v: string) => void; min?: string; max?: string; hint?: ReactNode }) {
   const id = useId();
+  const picker = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState(isoToUz(value));
+  const [bad, setBad] = useState<string | null>(null);
+  useEffect(() => setText(isoToUz(value)), [value]);
+
+  function accept(iso: string) {
+    if (min && iso < min) return setBad(`Sana ${isoToUz(min)} dan oldin bo‘lmasin`);
+    if (max && iso > max) return setBad(`Sana ${isoToUz(max)} dan keyin bo‘lmasin`);
+    setBad(null);
+    onChange(iso);
+  }
+
+  function openPicker() {
+    const el = picker.current;
+    if (!el) return;
+    try {
+      if (typeof el.showPicker === 'function') el.showPicker();
+      else el.click();
+    } catch {
+      el.focus();
+    }
+  }
+
   return (
-    <Field label={label} required={required} error={error} hint={hint} htmlFor={id}>
-      <input id={id} className="input" type="date" value={value} min={min} max={max} onChange={(e) => e.target.value && onChange(e.target.value)} />
+    <Field label={label} required={required} error={error ?? bad} hint={hint} htmlFor={id}>
+      <div className="date-field">
+        <input
+          id={id}
+          className="input"
+          inputMode="numeric"
+          autoComplete="off"
+          placeholder="kk.oo.yyyy"
+          value={text}
+          aria-invalid={!!(error ?? bad)}
+          onChange={(e) => {
+            const next = maskUzDate(e.target.value);
+            setText(next);
+            if (next.length === 10) {
+              const iso = uzToIso(next);
+              if (iso) accept(iso);
+              else setBad('Bunday sana yo‘q');
+            } else setBad(null);
+          }}
+          onBlur={() => {
+            // Chala yozilgan sana — oldingi to'g'ri qiymatga qaytariladi.
+            if (!uzToIso(text)) {
+              setText(isoToUz(value));
+              setBad(null);
+            }
+          }}
+        />
+        <button type="button" className="date-btn" onClick={openPicker} aria-label="Kalendardan tanlash" title="Kalendardan tanlash">
+          <CalendarDays size={18} />
+        </button>
+        <input
+          ref={picker}
+          className="date-native"
+          type="date"
+          tabIndex={-1}
+          aria-hidden
+          value={value}
+          min={min}
+          max={max}
+          onChange={(e) => e.target.value && accept(e.target.value)}
+        />
+      </div>
     </Field>
   );
 }
@@ -340,11 +425,16 @@ export function useDebounced<T>(value: T, ms = 200): T {
   return v;
 }
 
-export function Money({ v, unit = true, className }: { v: number; unit?: boolean; className?: string }) {
+export function Money({ v, className }: { v: number; className?: string }) {
   return (
     <span className={cx('money-text', className)}>
       {formatMoney(v)}
-      {unit && <small> so‘m</small>}
     </span>
   );
 }
+
+// Re-export Skeletons & PlateBadge
+export * from './Skeleton';
+export { PlateBadge } from './CarCard';
+
+

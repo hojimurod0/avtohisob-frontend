@@ -1,6 +1,8 @@
 // Nasiya hisob-kitobi — mobil ilovadagi installment.dart va BACKEND_TZ 6-bo'lim bilan aynan bir xil.
 import type { DateStr, Payment, Sale } from '../api/types';
 import { addMonths, daysBetween, today } from './dates';
+import { normalizePlate, plateText } from './plate';
+
 
 export interface PlanResult {
   remainder: number;
@@ -10,15 +12,14 @@ export interface PlanResult {
   total: number;
 }
 
-/** Foizsiz nasiya: oylik 1000 so'mga pastga yaxlitlanadi, qoldiq oxirgi oyga. */
+/** Nasiya (dollarda): oylik butun dollarga pastga yaxlitlanadi, qoldiq oxirgi oyga. */
 export function calculatePlan(price: number, downPayment: number, months: number): PlanResult {
   const remainder = Math.max(0, price - downPayment);
   if (months <= 0 || remainder === 0) {
     return { remainder, financed: remainder, monthly: 0, lastMonthly: 0, total: downPayment + remainder };
   }
   const financed = remainder;
-  const step = Math.floor(financed / months / 1000) * 1000;
-  const monthly = step === 0 ? Math.floor(financed / months) : step;
+  const monthly = Math.floor(financed / months);
   const lastMonthly = financed - monthly * (months - 1);
   return { remainder, financed, monthly, lastMonthly, total: downPayment + financed };
 }
@@ -70,7 +71,16 @@ export interface SaleSummary {
 }
 
 export const isPlan = (s: Sale) => s.type === 'plan';
-export const contractTotal = (s: Sale) => (isPlan(s) ? s.downPayment + s.financed : s.price);
+
+/** Oylik reja: qo'lda kiritilgan bo'lsa — o'sha, aks holda oylar teng (oxirgisi qoldiq). */
+export function scheduleRows(s: Sale): { dueDate: DateStr; amount: number }[] {
+  if (!isPlan(s)) return [];
+  if (s.customSchedule?.length) return s.customSchedule;
+  return Array.from({ length: s.months }, (_, k) => ({ dueDate: dueDate(s, k + 1), amount: k + 1 === s.months ? s.lastPayment : s.monthlyPayment }));
+}
+
+export const contractTotal = (s: Sale) =>
+  isPlan(s) ? s.downPayment + (s.customSchedule?.length ? s.customSchedule.reduce((a, r) => a + r.amount, 0) : s.financed) : s.price;
 export const firstDue = (s: Sale): DateStr => s.firstDueDate ?? addMonths(s.saleDate, 1);
 export const dueDate = (s: Sale, n: number): DateStr => addMonths(firstDue(s), n - 1);
 export const effectiveAmount = (p: Payment) => p.contractAmount ?? p.amount;
@@ -110,9 +120,9 @@ export function summarizeSale(sale: Sale, payments: Payment[], asOf: DateStr = t
   }
 
   if (isPlan(sale)) {
-    for (let i = 1; i <= sale.months; i++) {
-      const amount = i === sale.months ? sale.lastPayment : sale.monthlyPayment;
-      const due = dueDate(sale, i);
+    const rows = scheduleRows(sale);
+    for (let i = 1; i <= rows.length; i++) {
+      const { amount, dueDate: due } = rows[i - 1];
       const covered = Math.min(amount, credit);
       credit -= covered;
       const state: InstallmentState = covered >= amount ? 'paid' : due < asOf ? 'overdue' : covered > 0 ? 'partial' : 'upcoming';
@@ -172,9 +182,9 @@ export function previewPaymentDistribution(sale: Sale, summary: SaleSummary, pay
 }
 
 /** Mijoz holati (kartochkadagi yozuv). */
-export function saleStatusLabel(sale: Sale, s: SaleSummary): { text: string; tone: 'ok' | 'warn' | 'bad' | 'muted' } {
+export function saleStatusLabel(sale: Sale, s: SaleSummary): { text: string; tone: 'ok' | 'warn' | 'bad' | 'muted' | 'closed' } {
   if (!isPlan(sale)) return s.isClosed ? { text: 'Naqd to‘langan ✓', tone: 'ok' } : { text: 'Qarz bor', tone: 'warn' };
-  if (s.isClosed) return { text: 'Yopilgan ✓', tone: 'ok' };
+  if (s.isClosed) return { text: 'Yopilgan ✓', tone: 'closed' };
   if (s.isOverdue) return { text: `${s.overdueDays} kun kechikdi`, tone: 'bad' };
   if (s.next && s.next.dueDate === today()) return { text: 'Bugun to‘lov kuni', tone: 'warn' };
   return { text: 'To‘lab bormoqda', tone: 'muted' };
@@ -189,3 +199,23 @@ export const STATE_LABEL: Record<InstallmentState, string> = {
 
 export const METHOD_LABEL: Record<string, string> = { cash: 'Naqd', card: 'Karta', transfer: 'O‘tkazma' };
 export const KIND_LABEL: Record<string, string> = { down: 'Boshlang‘ich to‘lov', installment: 'Oylik to‘lov', cash: 'Naqd sotuv' };
+
+/** Sotuv bo'yicha mijoz, mashina, raqam yoki telefon qidiruvi (global reusable) */
+export function matchesSale(s: Sale, q: string): boolean {
+  if (!q) return true;
+  const term = q.trim().toLowerCase();
+  if (!term) return true;
+  const digits = term.replace(/\D/g, '');
+  return (
+    s.buyerName.toLowerCase().includes(term) ||
+    (s.car?.model ?? '').toLowerCase().includes(term) ||
+    normalizePlate(s.car?.plate ?? '').includes(normalizePlate(term)) ||
+    (digits.length >= 3 && s.buyerPhone.replace(/\D/g, '').includes(digits))
+  );
+}
+
+/** Sotuvdagi mashina modeli va davlat raqamini chiroyli ko'rsatish (global reusable) */
+export function saleCarTitle(s: Sale): string {
+  return [s.car?.model ?? 'Mashina', plateText(s.car?.plate ?? '')].filter(Boolean).join(' · ');
+}
+

@@ -109,3 +109,7 @@ export function relativeDays(d: DateStr): string {
   if (n > 0) return `${n} kun oldin`;
   return `${-n} kundan keyin`;
 }
+
+const SHORT = ['Yan', 'Fev', 'Mar', 'Apr', 'May', 'Iyun', 'Iyul', 'Avg', 'Sen', 'Okt', 'Noy', 'Dek'];
+/** Diagramma uchun qisqa oy nomi: "2026-11" → "Noy" */
+export const monthShort = (key: string) => SHORT[Number(key.split('-')[1]) - 1] ?? key;

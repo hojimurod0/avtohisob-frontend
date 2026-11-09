@@ -10,9 +10,21 @@ const COMPANY = /^\d{2}\d{3}[A-Z]{3}$/;
 
 export const normalizePlate = (v: string) => String(v ?? '').replace(/\s/g, '').toUpperCase();
 
+/** Raqamsiz: "RAQAMSIZ" yoki noyob kodli "RAQAMSIZK9X2QA". */
+export const isNoPlate = (plate: string) => normalizePlate(plate).startsWith(NO_PLATE);
+
+/**
+ * Yangi raqamsiz mashina uchun noyob qiymat. Server omborda bir xil raqamli ikkita mashinaga
+ * ruxsat bermaydi (409), shuning uchun har biriga "RAQAMSIZ" + 6 belgi beriladi. Saytda "Raqamsiz" ko'rinadi.
+ */
+export function newNoPlateValue(): string {
+  const code = (Date.now() * 1000 + Math.floor(Math.random() * 1000)).toString(36).toUpperCase();
+  return `${NO_PLATE}${code.slice(-6)}`;
+}
+
 export function isSpecialPlate(plate: string): boolean {
   const p = normalizePlate(plate);
-  return p === NO_PLATE || p === 'RAQAMSIZ' || p.startsWith(TRANSIT);
+  return isNoPlate(p) || p.startsWith(TRANSIT);
 }
 
 export function validateUzPlate(raw: string): string | null {
@@ -28,7 +40,7 @@ export function validateUzPlate(raw: string): string | null {
 export function formatUzPlate(raw: string): string {
   const p = normalizePlate(raw);
   if (!p) return '';
-  if (p === NO_PLATE) return 'Raqamsiz';
+  if (isNoPlate(p)) return 'Raqamsiz';
   if (p.startsWith(TRANSIT)) {
     const t = String(raw).trim();
     const rest = t.slice(t.toUpperCase().indexOf(TRANSIT) + TRANSIT.length).trim();
@@ -52,11 +64,22 @@ export function livePlate(raw: string): string {
   return [region, rest.slice(0, 3), rest.slice(3, 6)].filter(Boolean).join(' ');
 }
 
-/** Serverga yuborish: bo'shliqsiz, katta harf. Tranzit/raqamsiz o'z holicha. */
+/** Serverga: "Raqamsiz" → "RAQAMSIZ" (yangi mashinada remote.ts noyob qiymat beradi). */
 export function plateForApi(display: string): string {
   if (!display || display === 'Raqamsiz') return NO_PLATE;
+  if (isNoPlate(display)) return normalizePlate(display);
   if (display.startsWith('Tranzit')) return `${TRANSIT} ${display.replace(/^Tranzit\s*·?\s*/, '')}`.trim().toUpperCase();
   return isSpecialPlate(display) ? display.trim().toUpperCase() : normalizePlate(display);
+}
+
+/**
+ * Serverga yuboriladigan raqam (POST/PUT /cars). null — yuborilmaydi (tahrirda raqamsizligicha qolgan).
+ * Raqamsiz yangi mashina — noyob qiymat, chunki server omborda bir xil raqamni ikki marta qabul qilmaydi.
+ */
+export function carPlatePayload(plate: string, isNew: boolean): string | null {
+  const p = plateForApi(plate);
+  if (p !== NO_PLATE) return p;
+  return isNew ? newNoPlateValue() : null;
 }
 
 export const plateText = (plate: string) => (plate && plate !== 'Raqamsiz' ? plate : '');

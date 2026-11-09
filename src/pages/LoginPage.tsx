@@ -1,7 +1,7 @@
 import { useState, type FormEvent } from 'react';
 import { CarFront, LineChart, ShieldCheck, Wallet } from 'lucide-react';
-import { IS_MOCK } from '../api';
 import { errorText } from '../api/http';
+import { LogoFull } from '../components/Logo';
 import { Banner, Button, PhoneField } from '../components/ui';
 import { isValidPhone } from '../lib/format';
 import { useApp } from '../store/app';
@@ -37,20 +37,19 @@ export default function LoginPage() {
     <div className="login">
       <section className="login-hero">
         <div className="login-brand">
-          <img src="/logo.png" alt="" />
-          <strong>AvtoDiler</strong>
+          <LogoFull width={260} />
         </div>
         <h1>Avtosalon hisobi — bir joyda</h1>
         <p>Mashina ombori, naqd va nasiya sotuvlar, qarzdorlar va kassa. Telefondagi ilova bilan bir xil ma’lumot.</p>
         <ul>
           <li>
-            <CarFront size={20} /> Ombordagi mashinalar va xarajatlar
+            <CarFront size={20} /> Ombor, tannarx va xarajatlar
           </li>
           <li>
             <Wallet size={20} /> Nasiya: oyma-oy jadval, kechikkanlar
           </li>
           <li>
-            <LineChart size={20} /> Kassa, ko‘chadagi pul va foyda
+            <LineChart size={20} /> Har bir mashinadan sof foyda
           </li>
           <li>
             <ShieldCheck size={20} /> Ma’lumotlar serverda xavfsiz saqlanadi
@@ -61,8 +60,7 @@ export default function LoginPage() {
       <section className="login-form-wrap">
         <form className="login-form card" onSubmit={submit} noValidate>
           <div className="login-brand mobile-only">
-            <img src="/logo.png" alt="" />
-            <strong>AvtoDiler</strong>
+            <LogoFull width={220} />
           </div>
           <h2>Tizimga kirish</h2>
           <p className="muted">Telefon raqamingiz va 4 xonali parolingizni kiriting</p>
@@ -92,7 +90,6 @@ export default function LoginPage() {
           <Button type="submit" block size="lg" loading={busy}>
             Kirish
           </Button>
-          {IS_MOCK && <p className="muted small center">Sinov rejimi: istalgan raqam va 4 xonali PIN bilan kiriladi</p>}
         </form>
       </section>
     </div>

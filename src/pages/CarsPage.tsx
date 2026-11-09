@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Car as CarIcon, Plus } from 'lucide-react';
+import { Car as CarIcon, History, Plus } from 'lucide-react';
 import { errorText } from '../api/http';
 import { CarCard } from '../components/CarCard';
-import { Button, Empty, PageHeader, SearchBox, Segmented, Spinner } from '../components/ui';
+import { Button, CarGridSkeleton, Empty, PageHeader, SearchBox, Segmented } from '../components/ui';
 import { normalizePlate } from '../lib/plate';
 import { useApp } from '../store/app';
 import { useUi } from '../store/ui';
@@ -41,35 +41,41 @@ export default function CarsPage() {
 
   return (
     <div className="page">
-      <PageHeader
-        title="Mashinalar"
-        subtitle={
-          <>
-            Omborda <b>{stock.length} ta</b> mashina{soldCount > 0 && <> · sotilgan {soldCount} ta</>}
-          </>
-        }
-        actions={
-          <Button icon={<Plus size={18} />} onClick={() => nav('/cars/new')}>
-            Mashina olish
-          </Button>
-        }
-      />
-      <div className="toolbar">
-        <SearchBox value={q} onChange={setQ} placeholder="Nomi, yili yoki raqami" />
-        <Segmented
-          value={filter}
-          onChange={setFilter}
-          items={[
-            { value: 'stock', label: `Omborda (${stock.length})` },
-            { value: 'sold', label: `Sotilgan (${soldCount})` },
-          ]}
+      {/* Mobil ilovadagidek: sarlavha, tugmalar, qidiruv va tablar joyida turadi — faqat kartalar aylanadi */}
+      <div className="cars-head">
+        <PageHeader
+          title="Mashinalar"
+          subtitle={
+            <>
+              Omborda <b>{stock.length} ta</b> mashina{soldCount > 0 && <> · sotilgan {soldCount} ta</>}
+            </>
+          }
+          actions={
+            <>
+              <Button variant="ghost" icon={<History size={18} />} onClick={() => nav('/legacy')}>
+                Avvalgi mashinalar
+              </Button>
+              <Button icon={<Plus size={18} />} onClick={() => nav('/cars/new')}>
+                Mashina olish
+              </Button>
+            </>
+          }
         />
+        <div className="toolbar">
+          <SearchBox value={q} onChange={setQ} placeholder="Nomi, yili yoki raqami" />
+          <Segmented
+            value={filter}
+            onChange={setFilter}
+            items={[
+              { value: 'stock', label: `Omborda (${stock.length})` },
+              { value: 'sold', label: `Sotilgan (${soldCount})` },
+            ]}
+          />
+        </div>
       </div>
 
       {loading && !lastLoaded ? (
-        <div className="center-box">
-          <Spinner size={28} />
-        </div>
+        <CarGridSkeleton count={8} />
       ) : list.length === 0 ? (
         <Empty
           icon={<CarIcon size={32} />}

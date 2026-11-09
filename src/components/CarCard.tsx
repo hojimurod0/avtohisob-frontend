@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CalendarDays, Car as CarIcon, MoreVertical, Pencil, Receipt, Tag, Trash2 } from 'lucide-react';
+import { CalendarDays, Car as CarIcon, MoreVertical, Pencil, Tag, Trash2 } from 'lucide-react';
 import type { Car } from '../api/types';
 import { daysBetween, formatDate, today } from '../lib/dates';
-import { formatMoney } from '../lib/format';
 import { plateText } from '../lib/plate';
 import { Pill } from './ui';
 
@@ -53,11 +52,6 @@ export function CarCard({ car, onDelete, canDelete, soldTo }: { car: Car; onDele
             <CalendarDays size={14} /> {days === 0 ? 'Bugun keldi' : `${days} kun omborda`} · {formatDate(car.createdAt)}
           </span>
         )}
-        {car.totalExpenses > 0 && (
-          <span className="muted small row gap-xs center-y">
-            <Receipt size={14} /> Xarajat: {formatMoney(car.totalExpenses)} so‘m
-          </span>
-        )}
       </div>
       {!sold && (
         <div className="car-actions">
@@ -73,9 +67,6 @@ export function CarCard({ car, onDelete, canDelete, soldTo }: { car: Car; onDele
               <div className="menu" role="menu">
                 <button role="menuitem" onClick={() => nav(`/cars/${car.id}/edit`)}>
                   <Pencil size={16} /> Tahrirlash
-                </button>
-                <button role="menuitem" onClick={() => nav(`/cars/${car.id}`)}>
-                  <Receipt size={16} /> Xarajatlar
                 </button>
                 {canDelete && (
                   <button

@@ -1,3 +1,4 @@
+import { formatDocNumber } from '../lib/passport';
 import type { Car } from '../api/types';
 import { formatDate } from '../lib/dates';
 import { formatMoney, formatPhone } from '../lib/format';
@@ -10,6 +11,8 @@ export function ContractDoc({
   date,
   buyerName,
   buyerPhone,
+  passportNumber = '',
+  passportPinfl = '',
   car,
   isPlan,
   price,
@@ -23,6 +26,8 @@ export function ContractDoc({
   date: string;
   buyerName: string;
   buyerPhone: string;
+  passportNumber?: string;
+  passportPinfl?: string;
   car: Car | undefined;
   isPlan: boolean;
   price: number;
@@ -49,6 +54,8 @@ export function ContractDoc({
         <h4>Xaridor</h4>
         {row('Ism, familiya', buyerName.trim() || '—')}
         {row('Telefon', buyerPhone ? formatPhone(buyerPhone) : '—')}
+        {passportNumber && row('ID-karta / pasport', formatDocNumber(passportNumber))}
+        {passportPinfl && row('JShShIR', passportPinfl)}
       </div>
       <div className="doc-section">
         <h4>Mashina</h4>
@@ -58,15 +65,15 @@ export function ContractDoc({
       </div>
       <div className="doc-section">
         <h4>To‘lov shartlari</h4>
-        {row('To‘lov turi', isPlan ? 'Nasiya (foizsiz)' : 'Naqd')}
-        {row('Mashina narxi', price ? `${formatMoney(price)} so‘m` : '—')}
+        {row('To‘lov turi', isPlan ? 'Nasiya' : 'Naqd')}
+        {row('Mashina narxi', price ? `${formatMoney(price)}` : '—')}
         {isPlan && (
           <>
-            {row('Boshlang‘ich to‘lov', `${formatMoney(downPayment)} so‘m`)}
-            {row('Qoldiq qarz', `${formatMoney(Math.max(0, price - downPayment))} so‘m`)}
+            {row('Boshlang‘ich to‘lov', `${formatMoney(downPayment)}`)}
+            {row('Qoldiq qarz', `${formatMoney(Math.max(0, price - downPayment))}`)}
             {row('Muddat', months ? `${months} oy` : '—')}
-            {row('Har oy', monthly ? `${formatMoney(monthly)} so‘m` : '—')}
-            {months > 1 && last !== monthly && row('Oxirgi oy', `${formatMoney(last)} so‘m`)}
+            {row('Har oy', monthly ? `${formatMoney(monthly)}` : '—')}
+            {months > 1 && last !== monthly && row('Oxirgi oy', `${formatMoney(last)}`)}
           </>
         )}
       </div>

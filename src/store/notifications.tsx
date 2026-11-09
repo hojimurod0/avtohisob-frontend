@@ -1,8 +1,10 @@
 // Bildirishnomalar: serverdan har daqiqada tekshiriladi; yangisi kelsa ovoz, toast va brauzer xabari.
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { IS_MOCK } from '../api';
 import { errorText } from '../api/http';
 import type { AppNotification } from '../api/types';
+import { groupNotifications } from '../lib/notifyGroups';
 import { playChime, readPrefs, setTitleBadge, showDesktop, unlockAudioOnFirstGesture, writePrefs, type NotifyPrefs } from '../lib/notify';
 import { useApp } from './app';
 import { useUi } from './ui';
@@ -25,7 +27,7 @@ interface NotificationsState {
 const Ctx = createContext<NotificationsState | null>(null);
 
 export function NotificationsProvider({ children }: { children: ReactNode }) {
-  const { repo, status, reload } = useApp();
+  const { repo, status, reload, saleById } = useApp();
   const { toast } = useUi();
   const nav = useNavigate();
   const [items, setItems] = useState<AppNotification[] | null>(null);
@@ -47,12 +49,14 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
   const openTarget = useCallback(
     (n: AppNotification) => {
       const t = n.type.toLowerCase();
-      if (n.saleId) nav(`/clients/${n.saleId}`);
+      // Shartnoma bor bo'lsa — mijoz sahifasi; bekor qilingan/o'chirilgan bo'lsa — xabar turi bo'yicha bo'lim.
+      if (n.saleId && saleById(n.saleId)) nav(`/clients/${n.saleId}`);
       else if (t.includes('overdue') || t.includes('due') || t.includes('promise')) nav('/clients?tab=debtors');
-      else if (t.includes('payment')) nav('/report');
-      else nav('/notifications');
+      else if (t.includes('payment') || t.includes('closed')) nav('/nasiya');
+      else if (t.includes('sale')) nav('/clients');
+      else if (n.saleId) toast('Bu shartnoma topilmadi — bekor qilingan bo‘lishi mumkin', true);
     },
-    [nav],
+    [nav, saleById, toast],
   );
 
   const refresh = useCallback(() => {
@@ -66,13 +70,19 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
         seen.current = new Set(list.map((n) => n.id));
         setItems(list);
         setError(null);
-        if (fresh.length) {
+        // Sinov rejimida (namoyish, video) — yangi xabar ovozi va qalqib chiquvchi oynalar ko'rsatilmaydi.
+        if (fresh.length && !IS_MOCK) {
           const p = prefsRef.current;
           if (p.sound) playChime();
           const first = fresh[0];
           toast(fresh.length === 1 ? `🔔 ${first.title}` : `🔔 ${fresh.length} ta yangi bildirishnoma`);
           if (p.desktop && document.visibilityState !== 'visible') {
-            for (const n of fresh.slice(0, 3)) showDesktop(n.title, n.body, () => openTarget(n));
+            // Bir mijozning ketma-ket to'lovlari — bitta kompyuter xabari.
+            for (const g of groupNotifications(fresh).slice(0, 3)) {
+              const n = g.items[0];
+              if (g.items.length > 1) showDesktop(`${g.items.length} ta to‘lov`, n.body || n.title, () => openTarget(n));
+              else showDesktop(n.title, n.body, () => openTarget(n));
+            }
           }
           // Yangi to'lov yoki sotuv bo'lgan bo'lishi mumkin — ro'yxatlarni yangilaymiz.
           void reload();
@@ -122,10 +132,10 @@ export function NotificationsProvider({ children }: { children: ReactNode }) {
     const unreadList = items?.filter((n) => !n.isRead) ?? [];
     if (!unreadList.length) return;
     setItems((list) => list?.map((x) => ({ ...x, isRead: true })) ?? null);
+    // Bitta so'rov (POST /notifications/read-all); server eski bo'lsa — bittalab.
     try {
       await repo.markAllNotificationsRead();
     } catch {
-      // Server qo'llab-quvvatlamasa, bitta-bittalab o'qildi qilamiz
       for (let i = 0; i < unreadList.length; i += 5) {
         await Promise.all(unreadList.slice(i, i + 5).map((n) => repo.markNotificationRead(n.id).catch(() => undefined)));
       }

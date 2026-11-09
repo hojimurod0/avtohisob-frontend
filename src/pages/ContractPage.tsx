@@ -3,39 +3,43 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, Ban, CalendarClock, Car as CarIcon, CheckCircle2, MessageSquare, Phone, Printer, Send, Share2, Undo2, Wallet } from 'lucide-react';
 import { errorText } from '../api/http';
 import type { Payment } from '../api/types';
-import { PlateBadge } from '../components/CarCard';
+import { PassportCard } from '../components/PassportCard';
 import { ReceivePayment } from '../components/ReceivePayment';
 import { ShareModal } from '../components/ShareModal';
-import { Banner, Button, Card, DateField, Empty, IconButton, KV, Modal, PageHeader, Pill, Progress, TextField } from '../components/ui';
-import { addMonths, formatDate, today } from '../lib/dates';
+import { Banner, Button, Card, ContractSkeleton, Empty, IconButton, KV, Modal, PageHeader, Pill, PlateBadge, Progress, TextField } from '../components/ui';
+import { formatDate, today } from '../lib/dates';
 import { formatMoney, formatPhone } from '../lib/format';
 import { effectiveAmount, initialDownPaid, isPlan, KIND_LABEL, METHOD_LABEL, saleStatusLabel, STATE_LABEL, type ScheduleItem } from '../lib/installment';
 import { accountantSaleText, fullContractText, reminderSms, telHref } from '../lib/texts';
+import { BRAND } from '../lib/brand';
 import { useApp } from '../store/app';
 import { useUi } from '../store/ui';
 
-type Dialog = 'pay' | 'promise' | 'reminder' | 'contract' | 'accountant' | 'cancel' | { void: Payment } | null;
+type Dialog = 'pay' | 'reminder' | 'contract' | 'accountant' | 'cancel' | { void: Payment } | null;
 
 export default function ContractPage() {
   const { saleId = '' } = useParams();
-  const { saleById, carById, summaryOf, paymentsOf, isOwner, settings, user } = useApp();
+  const { saleById, carById, summaryOf, paymentsOf, isOwner, settings, user, loading, lastLoaded } = useApp();
   const nav = useNavigate();
   const [dialog, setDialog] = useState<Dialog>(null);
   const sale = saleById(saleId);
 
-  if (!sale)
+  if (!sale) {
+    if (loading && !lastLoaded) return <ContractSkeleton />;
     return (
       <div className="page">
         <Empty icon={<Wallet size={32} />} title="Mijoz topilmadi" action={<Button onClick={() => nav('/clients')}>Mijozlar</Button>} />
       </div>
     );
+  }
+
 
   const car = carById(sale.carId);
   const s = summaryOf(sale);
   const payments = paymentsOf(sale.id);
   const plan = isPlan(sale);
   const st = saleStatusLabel(sale, s);
-  const dealer = settings?.dealershipName || user?.dealershipName || 'AvtoDiler';
+  const dealer = settings?.dealershipName || user?.dealershipName || BRAND;
   const currentMonth = today().slice(0, 7);
 
   return (
@@ -95,7 +99,7 @@ export default function ContractPage() {
             </div>
             {s.isOverdue && (
               <Banner tone="bad" icon={<AlertTriangle size={18} />}>
-                <b>{formatMoney(s.overdueAmount)} so‘m</b> to‘lov {s.overdueDays} kun kechikdi
+                <b>{formatMoney(s.overdueAmount)}</b> to‘lov {s.overdueDays} kun kechikdi
               </Banner>
             )}
             {s.isClosed && (
@@ -109,13 +113,7 @@ export default function ContractPage() {
                 <span className="grow">
                   Keyingi to‘lov: <b>{formatDate(s.next.dueDate)}</b>
                 </span>
-                <b>{formatMoney(s.next.left)} so‘m</b>
-              </div>
-            )}
-            {sale.promiseDate && (
-              <div className={`promise ${sale.promiseDate < today() ? 'broken' : ''}`}>
-                <CalendarClock size={14} /> To‘lashga va’da: <b>{formatDate(sale.promiseDate)}</b>
-                {sale.promiseNote && <span className="muted"> — {sale.promiseNote}</span>}
+                <b>{formatMoney(s.next.left)}</b>
               </div>
             )}
           </Card>
@@ -126,7 +124,7 @@ export default function ContractPage() {
               <h3 className="section-title">Oyma-oy to‘lovlar</h3>
               {s.unpaidShortfall > 0 && (
                 <Banner tone="bad">
-                  Boshlang‘ich to‘lovdan qoldiq: <b>{formatMoney(s.unpaidShortfall)} so‘m</b>
+                  Boshlang‘ich to‘lovdan qoldiq: <b>{formatMoney(s.unpaidShortfall)}</b>
                 </Banner>
               )}
               <div className="schedule">
@@ -149,7 +147,7 @@ export default function ContractPage() {
                     <span className={`list-icon ${p.isVoided ? 'muted' : 'ok'}`}>{p.isVoided ? <Ban size={16} /> : <CheckCircle2 size={16} />}</span>
                     <div className="grow min0">
                       <b>
-                        {formatMoney(effectiveAmount(p))} so‘m <span className="muted small">· {METHOD_LABEL[p.method]}</span>
+                        {formatMoney(effectiveAmount(p))} <span className="muted small">· {METHOD_LABEL[p.method]}</span>
                       </b>
                       <span className="muted small">
                         {formatDate(p.date)} · {KIND_LABEL[p.kind]}
@@ -186,13 +184,13 @@ export default function ContractPage() {
               </div>
             </div>
             <div className="kv-list">
-              <KV k="Shartnoma turi" v={plan ? 'Nasiya (foizsiz)' : 'Naqd'} />
+              <KV k="Shartnoma turi" v={plan ? 'Nasiya' : 'Naqd'} />
               <KV k="Sotilgan sana" v={formatDate(sale.saleDate)} />
-              <KV k="Narxi" v={`${formatMoney(sale.price)} so‘m`} />
+              <KV k="Narxi" v={`${formatMoney(sale.price)}`} />
               {plan && (
                 <>
-                  <KV k="Boshlang‘ich to‘lov" v={`${formatMoney(initialDownPaid(sale))} so‘m`} />
-                  <KV k="Oylik to‘lov" v={`${formatMoney(sale.monthlyPayment)} so‘m`} />
+                  <KV k="Boshlang‘ich to‘lov" v={`${formatMoney(initialDownPaid(sale))}`} />
+                  <KV k="Oylik to‘lov" v={sale.customSchedule?.length ? 'Qo‘lda kiritilgan reja (jadvalda)' : `${formatMoney(sale.monthlyPayment)}`} />
                   <KV k="Muddat" v={`${sale.months} oy`} />
                   <KV k="Birinchi to‘lov kuni" v={formatDate(s.schedule[0]?.dueDate)} />
                 </>
@@ -201,12 +199,9 @@ export default function ContractPage() {
             </div>
           </Card>
 
+          <PassportCard sale={sale} />
+
           <Card className="action-list">
-            {!s.isClosed && plan && (
-              <button type="button" onClick={() => setDialog('promise')}>
-                <CalendarClock size={18} /> To‘lashga va’da yozish
-              </button>
-            )}
             {!s.isClosed && plan && (
               <button type="button" onClick={() => setDialog('reminder')}>
                 <MessageSquare size={18} /> SMS eslatma yuborish
@@ -236,7 +231,6 @@ export default function ContractPage() {
       </div>
 
       {dialog === 'pay' && <ReceivePayment sale={sale} summary={s} onClose={() => setDialog(null)} />}
-      {dialog === 'promise' && <PromiseDialog saleId={sale.id} current={sale.promiseDate} note={sale.promiseNote} onClose={() => setDialog(null)} />}
       {dialog === 'reminder' && <ShareModal title="SMS eslatma" text={reminderSms(sale, s, car)} phone={sale.buyerPhone} phoneLabel="Mijoz" onClose={() => setDialog(null)} />}
       {dialog === 'contract' && <ShareModal title="Shartnomani ulashish" text={fullContractText(sale, s, car)} phone={sale.buyerPhone} phoneLabel="Mijoz" onClose={() => setDialog(null)} />}
       {dialog === 'accountant' && <ShareModal title="Hisobchiga yuborish" text={accountantSaleText(sale, s, dealer, car)} phone={settings?.accountantPhone} phoneLabel="Hisobchi" onClose={() => setDialog(null)} />}
@@ -261,49 +255,6 @@ function ScheduleRow({ item, current }: { item: ScheduleItem; current: boolean }
         <Pill tone={tone}>{STATE_LABEL[item.state]}</Pill>
       </div>
     </div>
-  );
-}
-
-function PromiseDialog({ saleId, current, note: initialNote, onClose }: { saleId: string; current: string | null; note: string; onClose: () => void }) {
-  const { repo, reload } = useApp();
-  const { toast } = useUi();
-  const [date, setDate] = useState(current ?? addMonths(today(), 0));
-  const [note, setNote] = useState(initialNote);
-  const [busy, setBusy] = useState(false);
-  const save = async (d: string | null) => {
-    setBusy(true);
-    try {
-      await repo.updatePromise(saleId, d, d ? note : '');
-      await reload();
-      toast(d ? 'Va’da saqlandi' : 'Va’da o‘chirildi');
-      onClose();
-    } catch (e) {
-      toast(errorText(e), true);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal
-      title="To‘lashga va’da"
-      onClose={onClose}
-      footer={
-        <>
-          {current && (
-            <Button variant="ghost" className="danger-text" onClick={() => void save(null)} disabled={busy}>
-              Va’dani o‘chirish
-            </Button>
-          )}
-          <Button loading={busy} onClick={() => void save(date)}>
-            Saqlash
-          </Button>
-        </>
-      }
-    >
-      <p className="muted">Mijoz qachon to‘lashini aytdi? (Shartnoma hisob-kitobi o‘zgarmaydi)</p>
-      <DateField label="Sana" value={date} onChange={setDate} min={today()} />
-      <TextField label="Izoh (ixtiyoriy)" value={note} onChange={setNote} placeholder="Masalan: oylik olgach to‘laydi" />
-    </Modal>
   );
 }
 
@@ -342,7 +293,7 @@ function VoidDialog({ payment, onClose }: { payment: Payment; onClose: () => voi
       }
     >
       <p>
-        <b>{formatMoney(payment.amount)} so‘m</b> ({formatDate(payment.date)}) to‘lovi bekor qilinadi. Kassa tarixida “bekor qilingan” bo‘lib qoladi.
+        <b>{formatMoney(payment.amount)}</b> ({formatDate(payment.date)}) to‘lovi bekor qilinadi. Kassa tarixida “bekor qilingan” bo‘lib qoladi.
       </p>
       <div className="chips">
         {['Xato kiritildi', 'Ikki marta yozildi', 'Summa noto‘g‘ri'].map((r) => (

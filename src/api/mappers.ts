@@ -18,8 +18,11 @@ export const mapCar = (j: Json): Car => ({
   plate: formatUzPlate(str(j.plate)),
   status: str(j.status).toLowerCase() === 'sold' ? 'sold' : 'stock',
   price: num(j.price),
+  purchasePrice: num(j.purchase_price),
   totalExpenses: num(j.total_expenses),
   createdAt: dateOnly(j.created_at) ?? today(),
+  sellerName: str(j.seller_name),
+  sellerPhone: str(j.seller_phone),
 });
 
 export const mapExpense = (j: Json, fallbackCarId: string): Expense => ({
@@ -39,6 +42,10 @@ export function mapSale(j: Json): Sale {
     car: car ? { model: str(car.model), plate: formatUzPlate(str(car.plate)), year: numOrNull(car.year) } : null,
     buyerName: str(j.buyer_name),
     buyerPhone: str(j.buyer_phone),
+    passportNumber: str(j.passport_number),
+    passportPinfl: str(j.passport_pinfl),
+    passportPhoto: str(j.passport_photo || j.passport_photo_front),
+    passportPhotoBack: str(j.passport_photo_back),
     type: str(j.type) === 'cash' ? 'cash' : 'plan',
     saleDate: dateOnly(j.sale_date) ?? today(),
     price: num(j.price),
@@ -54,6 +61,10 @@ export function mapSale(j: Json): Sale {
     promiseNote: str(j.promise_note),
     status: status === 'closed' || status === 'cancelled' ? status : 'active',
     createdAt: dateOnly(j.created_at) ?? today(),
+    legacy: j.is_legacy === true,
+    customSchedule: Array.isArray(j.schedule)
+      ? (j.schedule as Json[]).map((r) => ({ dueDate: dateOnly(r.due_date) ?? '', amount: num(r.amount) })).filter((r) => r.dueDate)
+      : null,
   };
 }
 

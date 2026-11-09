@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, Bell, BellOff, BellRing, CalendarClock, CheckCheck, CheckCircle2, HandCoins, RefreshCw, Tag, Undo2, Volume2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Bell, BellOff, BellRing, CalendarClock, CheckCheck, CheckCircle2, ChevronRight, HandCoins, RefreshCw, Tag, Undo2, User, Volume2 } from 'lucide-react';
 import { errorText } from '../api/http';
 import type { AppNotification } from '../api/types';
-import { Banner, Button, Card, Empty, IconButton, PageHeader, Segmented, Spinner } from '../components/ui';
+import { Banner, Button, Card, Empty, IconButton, Modal, NotificationListSkeleton, PageHeader, Segmented } from '../components/ui';
 import { daysBetween, formatDate, formatDateTime, today } from '../lib/dates';
+import { groupNotifications, type NotificationGroup } from '../lib/notifyGroups';
 import { desktopPermission, desktopSupported, playChime, requestDesktopPermission } from '../lib/notify';
 import { useApp } from '../store/app';
 import { useNotifications } from '../store/notifications';
@@ -31,21 +32,23 @@ function dayTitle(iso: string | null): string {
 }
 
 export default function NotificationsPage() {
-  const { overdueSales, dueTodaySales } = useApp();
+  const { overdueSales, dueTodaySales, saleById } = useApp();
   const { items, unread, error, loading, refresh, markRead, markAllRead, openTarget, prefs } = useNotifications();
   const nav = useNavigate();
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const [openGroup, setOpenGroup] = useState<NotificationGroup | null>(null);
 
   useEffect(() => {
     void refresh();
   }, [refresh]);
 
   const list = (items ?? []).filter((n) => filter === 'all' || !n.isRead);
-  const groups: { title: string; items: AppNotification[] }[] = [];
-  for (const n of list) {
-    const title = dayTitle(n.createdAt);
+  // Kunlar bo'yicha; bir mijozning shu kundagi to'lovlari — bitta kartada.
+  const groups: { title: string; items: NotificationGroup[] }[] = [];
+  for (const g of groupNotifications(list)) {
+    const title = dayTitle(g.items[0].createdAt);
     if (groups[groups.length - 1]?.title !== title) groups.push({ title, items: [] });
-    groups[groups.length - 1].items.push(n);
+    groups[groups.length - 1].items.push(g);
   }
 
   return (
@@ -106,9 +109,7 @@ export default function NotificationsPage() {
           )}
 
           {items === null ? (
-            <div className="center-box">
-              <Spinner size={24} />
-            </div>
+            <NotificationListSkeleton count={5} />
           ) : list.length === 0 ? (
             <Empty
               icon={<BellOff size={32} />}
@@ -119,7 +120,38 @@ export default function NotificationsPage() {
             groups.map((g) => (
               <section key={g.title} className="stack-s">
                 <h4 className="group-title">{g.title}</h4>
-                {g.items.map((n) => {
+                {g.items.map((group) => {
+                  const n = group.items[0];
+                  if (group.items.length > 1) {
+                    const buyer = n.saleId ? saleById(n.saleId)?.buyerName : undefined;
+                    const hasUnread = group.items.some((x) => !x.isRead);
+                    return (
+                      <button
+                        type="button"
+                        key={`g-${n.id}`}
+                        className={`card clickable notif${hasUnread ? ' unread' : ''}`}
+                        onClick={() => {
+                          group.items.forEach(markRead);
+                          setOpenGroup(group);
+                        }}
+                      >
+                        <span className="list-icon ok notif-count-wrap">
+                          <HandCoins size={18} />
+                          <span className="notif-count">{group.items.length}</span>
+                        </span>
+                        <div className="grow min0 left">
+                          <b>
+                            {buyer ?? 'Mijoz'}: {group.items.length} ta to‘lov
+                          </b>
+                          <span className="small pre">{n.body || n.title}</span>
+                          <span className="small t-accent row gap-xs center-y">
+                            Ketma-ketligini ko‘rish <ChevronRight size={14} />
+                          </span>
+                        </div>
+                        {hasUnread && <span className="dot" aria-label="O‘qilmagan" />}
+                      </button>
+                    );
+                  }
                   const k = kindOf(n.type);
                   return (
                     <button
@@ -150,7 +182,51 @@ export default function NotificationsPage() {
           <NotifySettings />
         </aside>
       </div>
+
+      {openGroup && (
+        <PaymentSequence
+          group={openGroup}
+          buyer={openGroup.items[0].saleId ? saleById(openGroup.items[0].saleId)?.buyerName : undefined}
+          onClose={() => setOpenGroup(null)}
+          onOpenClient={() => {
+            const first = openGroup.items[0];
+            setOpenGroup(null);
+            openTarget(first);
+          }}
+        />
+      )}
     </div>
+  );
+}
+
+/** Bir mijozning ketma-ket to'lovlari (eskisidan yangisiga) va pastda "Mijoz kartasi". */
+function PaymentSequence({ group, buyer, onClose, onOpenClient }: { group: NotificationGroup; buyer?: string; onClose: () => void; onOpenClient: () => void }) {
+  const list: AppNotification[] = [...group.items].reverse();
+  return (
+    <Modal
+      title={buyer ? `${buyer} · ${list.length} ta to‘lov` : `${list.length} ta to‘lov`}
+      onClose={onClose}
+      footer={
+        <Button block icon={<User size={18} />} onClick={onOpenClient} disabled={!list[0]?.saleId}>
+          Mijoz kartasi
+        </Button>
+      }
+    >
+      <ol className="pay-seq">
+        {list.map((n, i) => (
+          <li key={n.id}>
+            <span className="pay-seq-num">{i + 1}</span>
+            <div className="card pay-seq-card">
+              <div className="row between gap-s">
+                <b>{n.title}</b>
+                {n.createdAt && <span className="muted small">{formatDateTime(n.createdAt)}</span>}
+              </div>
+              {n.body && <span className="small pre">{n.body}</span>}
+            </div>
+          </li>
+        ))}
+      </ol>
+    </Modal>
   );
 }
 
