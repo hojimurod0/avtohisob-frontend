@@ -4,13 +4,14 @@ import { addMonths, today } from '../lib/dates';
 import { calculatePlan, summarizeSale } from '../lib/installment';
 import { carPlatePayload, formatUzPlate, normalizePlate } from '../lib/plate';
 import { AppError } from './http';
-import type { AppNotification, Car, DataSnapshot, Expense, Payment, Repository, Sale, Settings } from './types';
+import type { AppNotification, Car, DataSnapshot, Expense, Overhead, Payment, Repository, Sale, Settings } from './types';
 
 const KEY = 'avtohisob.mock.v5-round';
 const SESSION = 'avtohisob.mock.session';
 
 interface DB extends DataSnapshot {
   expenses: Expense[];
+  overheads?: Overhead[];
   /** Serverdagi kabi xom raqam (masalan "RAQAMSIZK9X2QA") — takrorlanishni tekshirish uchun. */
   plates?: Record<string, string>;
   settings: Settings;
@@ -19,6 +20,15 @@ interface DB extends DataSnapshot {
 }
 
 const delay = <T>(v: T, ms = 150) => new Promise<T>((r) => setTimeout(() => r(v), ms));
+
+/** Namunaviy umumiy xarajatlar (ijara, reklama) — sinov rejimi uchun. */
+function demoOverheads(): Overhead[] {
+  const t = today();
+  const m = (n: number) => addMonths(t, -n).slice(0, 8) + '05';
+  let i = 0;
+  const o = (date: string, category: string, amount: number, note = ''): Overhead => ({ id: `oh${++i}`, date, category, amount, note });
+  return [o(m(0), 'Ijara', 200, 'Avtosalon maydoni'), o(m(0), 'Reklama', 50, 'Instagram, OLX'), o(m(1), 'Ijara', 200, 'Avtosalon maydoni'), o(m(2), 'Ijara', 200, 'Avtosalon maydoni')];
+}
 
 function seed(): DB {
   const t = today();
@@ -138,13 +148,18 @@ function seed(): DB {
   const labo = car('Labo', 2023, '01H808HA', t);
   bought(labo, 6_500, 'Farhod Ismoilov', t);
   labo.price = 7_500;
+  db.overheads = demoOverheads();
   return db;
 }
 
 function load(): DB {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return JSON.parse(raw) as DB;
+    if (raw) {
+      const saved = JSON.parse(raw) as DB;
+      saved.overheads ??= demoOverheads();
+      return saved;
+    }
   } catch {
     /* */
   }
@@ -237,6 +252,17 @@ export function createMockRepository(): Repository {
       commit();
     },
     getExpenses: async (carId) => delay(db.expenses.filter((e) => e.carId === carId)),
+    getOverheads: async () => delay([...(db.overheads ?? [])]),
+    async addOverhead(o) {
+      const row: Overhead = { ...o, id: `oh${++db.seq}` };
+      (db.overheads ??= []).unshift(row);
+      commit();
+      return delay(row);
+    },
+    async deleteOverhead(id) {
+      db.overheads = (db.overheads ?? []).filter((x) => x.id !== id);
+      commit();
+    },
     async addExpense(carId, e) {
       db.expenses.push({ id: `e${++db.seq}`, carId, ...e });
       const c = db.cars.find((x) => x.id === carId);

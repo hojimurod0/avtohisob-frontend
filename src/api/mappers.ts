@@ -1,7 +1,7 @@
 // Server JSON (snake_case) → ilova obyektlari (camelCase).
 import { dateOnly, today } from '../lib/dates';
 import { formatUzPlate } from '../lib/plate';
-import type { AppNotification, AppUser, Car, CashReport, Expense, Payment, PaymentKind, PaymentMethod, Sale, Settings } from './types';
+import type { AppNotification, AppUser, Car, CashReport, Expense, Payment, PaymentKind, PaymentMethod, Sale, Settings, Overhead } from './types';
 
 type Json = Record<string, unknown>;
 
@@ -30,6 +30,14 @@ export const mapExpense = (j: Json, fallbackCarId: string): Expense => ({
   carId: id(j.car_id) || fallbackCarId,
   date: dateOnly(j.date) ?? today(),
   title: str(j.title),
+  amount: num(j.amount),
+});
+
+export const mapOverhead = (j: Json): Overhead => ({
+  id: id(j.id),
+  date: dateOnly(j.date) ?? today(),
+  category: str(j.category),
+  note: str(j.note),
   amount: num(j.amount),
 });
 

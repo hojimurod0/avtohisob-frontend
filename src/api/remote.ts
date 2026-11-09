@@ -16,6 +16,7 @@ import {
   mapCashReport,
   mapExpense,
   mapNotification,
+  mapOverhead,
   mapPayment,
   mapSale,
   mapSettings,
@@ -146,6 +147,24 @@ export function createRemoteRepository(
 
     async deleteExpense(expenseId) {
       await http.del(`/expenses/${enc(expenseId)}`);
+    },
+
+    async getOverheads() {
+      return listOf(await http.get("/overheads")).map(mapOverhead);
+    },
+
+    async addOverhead(o) {
+      const data = await http.post("/overheads", {
+        date: o.date,
+        category: o.category.trim(),
+        note: o.note.trim(),
+        amount: o.amount,
+      });
+      return mapOverhead(mapOf(data));
+    },
+
+    async deleteOverhead(overheadId) {
+      await http.del(`/overheads/${enc(overheadId)}`);
     },
 
     async createSale(d) {

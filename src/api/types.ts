@@ -229,6 +229,10 @@ export interface Repository {
   getExpenses(carId: ID): Promise<Expense[]>;
   addExpense(carId: ID, e: { date: DateStr; title: string; amount: number }): Promise<void>;
   deleteExpense(id: ID): Promise<void>;
+  /** Umumiy xarajatlar (ijara, oylik, reklama...). */
+  getOverheads(): Promise<Overhead[]>;
+  addOverhead(o: Omit<Overhead, 'id'>): Promise<Overhead>;
+  deleteOverhead(id: ID): Promise<void>;
 
   createSale(d: SaleDraft): Promise<ID>;
   createLegacySale(d: LegacySaleDraft): Promise<ID>;
