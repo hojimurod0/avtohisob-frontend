@@ -3,7 +3,7 @@ import react from "@vitejs/plugin-react";
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, ".", "");
-  const target = env.BACKEND_URL || "http://45.151.122.12:4000";
+  const target = env.BACKEND_URL || "http://localhost:4000";
   const proxy = {
     "/api": { target, changeOrigin: true },
     "/uploads": { target, changeOrigin: true },

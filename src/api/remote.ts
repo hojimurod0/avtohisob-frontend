@@ -1,4 +1,4 @@
-// Jonli backend (mobil ilova ishlatadigan aynan shu API). Swagger: http://45.151.122.12:4000/api/docs
+// Jonli backend (AvtoHisob backend, ../backend). Swagger: http://localhost:4000/api/docs
 import { toApiPhone } from "../lib/format";
 import { API_V2, encodeSaleNote, saveSellerLocal } from "../lib/legacy";
 import { API_PASSPORT, encodePassportNote } from "../lib/passport";

@@ -1,8 +1,8 @@
 {
   "rewrites": [
-    { "source": "/api/:path*", "destination": "http://45.151.122.12:4000/api/:path*" },
-    { "source": "/uploads/:path*", "destination": "http://45.151.122.12:4000/uploads/:path*" },
-    { "source": "/health", "destination": "http://45.151.122.12:4000/health" },
+    { "source": "/api/:path*", "destination": "https://BACKEND_DOMAIN_NI_YOZING/api/:path*" },
+    { "source": "/uploads/:path*", "destination": "https://BACKEND_DOMAIN_NI_YOZING/uploads/:path*" },
+    { "source": "/health", "destination": "https://BACKEND_DOMAIN_NI_YOZING/health" },
     { "source": "/(.*)", "destination": "/index.html" }
   ]
 }
