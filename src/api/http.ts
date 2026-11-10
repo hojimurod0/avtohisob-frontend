@@ -99,7 +99,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
  * URL ni xavfsiz shaklga keltiradi:
  * 1. Agar brauzer HTTPS da bo'lsa (masalan Vercel) va backend HTTP bo'lsa,
  *    Mixed Content xatoligining oldini olish uchun relative proxy yo'liga o'tkazadi.
- * 2. Kelajakda backend HTTPS ga o'tsa (https://api.avtohisob.uz), uni ham to'g'ri qabul qiladi.
+ * 2. Kelajakda backend HTTPS ga o'tsa (https://api.sizning-domeningiz.uz), uni ham to'g'ri qabul qiladi.
  */
 export function toSafeApiUrl(baseUrl: string, path: string): string {
   if (!path) return baseUrl;
