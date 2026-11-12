@@ -1,6 +1,6 @@
 {
   "name": "avtohisob-frontend",
-  "version": "3.1.0",
+  "version": "1.0.0",
   "description": "AvtoHisob veb-ilovasi (React + TypeScript). Mobil ilova bilan bir xil backendga ulangan.",
   "private": true,
   "type": "module",

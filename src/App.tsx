@@ -19,6 +19,7 @@ import NasiyaReportPage from './pages/NasiyaReportPage';
 import LegacyPage from './pages/LegacyPage';
 import LegacyFormPage from './pages/LegacyFormPage';
 import ProfitPage from './pages/ProfitPage';
+import BackupPage from './pages/BackupPage';
 import ReportAllPage from './pages/ReportAllPage';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -65,6 +66,7 @@ export default function App() {
           <Route index element={<Navigate to="/cars" replace />} />
           <Route path="dashboard" element={<Navigate to="/cars" replace />} />
           <Route path="foyda" element={<ProfitPage />} />
+          <Route path="saqlash" element={<BackupPage />} />
           <Route path="cars" element={<CarsPage />} />
           <Route path="cars/new" element={<CarFormPage />} />
           <Route path="cars/:id" element={<CarDetailPage />} />

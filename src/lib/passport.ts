@@ -1,11 +1,10 @@
 // Mijoz hujjati: JShShIR (shaxsiy raqam) va ID-karta / pasport raqami.
 // Mobil ilovada pasport rasmga olinadi; kompyuterdan sotishda shu ikki raqam qo'lda kiritiladi (ixtiyoriy).
 //
-// Backend hozircha bu maydonlarni bilmaydi (BACKEND-VAZIFALAR-v1.4.md). Shu vaqtgacha ular shartnoma izohida
-// `[[PASPORT AD1234567;50208037340059]]` belgisi bilan saqlanadi — server izohni qaytaradi, hamma joyda ko'rinadi.
-// Backend tayyor bo'lgach `.env` da VITE_API_PASSPORT=1 qilinadi: maydonlar serverga to'g'ridan-to'g'ri ketadi.
+// Ikkalasi serverda saqlanadi (passport_number, passport_pinfl). Eski backend bilan ishlash kerak bo'lsagina `.env` da
+// VITE_API_PASSPORT=0 qilinadi: shunda ular shartnoma izohida `[[PASPORT AD1234567;50208037340059]]` belgisi bilan saqlanadi.
 
-export const API_PASSPORT = import.meta.env.VITE_API_PASSPORT === '1';
+export const API_PASSPORT = import.meta.env.VITE_API_PASSPORT !== '0';
 
 /** JShShIR — 14 ta raqam. */
 export const PINFL_LENGTH = 14;

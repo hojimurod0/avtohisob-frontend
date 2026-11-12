@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, BellRing, Car, ChevronRight, Handshake, History, Maximize2, Minimize2, Moon, RefreshCw, Sun, TrendingUp, Users, Wallet, WifiOff } from 'lucide-react';
+import { Bell, BellRing, Car, ChevronRight, Database, Handshake, History, Maximize2, Minimize2, Moon, RefreshCw, Sun, TrendingUp, Users, Wallet, WifiOff } from 'lucide-react';
 import { BRAND } from '../lib/brand';
 import { LogoFull } from './Logo';
 import { useApp } from '../store/app';
@@ -19,7 +19,7 @@ const NAV = [
   { to: '/foyda', label: 'Foyda va xarajat', short: 'Foyda', icon: TrendingUp },
 ] as const;
 
-const SIDE_NAV = [...NAV, { to: '/legacy', label: 'Avvalgi mashinalar', short: 'Avvalgi', icon: History }] as const;
+const SIDE_NAV = [...NAV, { to: '/legacy', label: 'Avvalgi mashinalar', short: 'Avvalgi', icon: History }, { to: '/saqlash', label: 'Ma‘lumotlarni saqlash', short: 'Saqlash', icon: Database }] as const;
 
 /** To'liq ekran rejimi (brauzer qo'llasa). Esc bilan chiqilsa ham holat yangilanadi. */
 function useFullscreen() {

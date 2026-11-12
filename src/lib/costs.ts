@@ -31,7 +31,7 @@ export interface CarCost {
   extra: number;
   /** To'liq tannarx. */
   total: number;
-  /** Tannarx kiritilganmi (0 dan katta). */
+  /** Olingan narxi kiritilganmi — usiz foyda hisoblanmaydi (mobil ilovadagi qoida bilan bir xil). */
   known: boolean;
   /** Xarajatlar ro'yxati serverdan yuklanganmi (aks holda — mashina ro'yxatidagi jami summa). */
   loaded: boolean;
@@ -43,7 +43,7 @@ export function carCost(car: Car | undefined, expenses?: Expense[]): CarCost {
     const bought = expenses.filter(isPurchase).reduce((a, e) => a + e.amount, 0);
     const extra = expenses.filter((e) => !isPurchase(e)).reduce((a, e) => a + e.amount, 0);
     const purchase = bought || car.purchasePrice;
-    return { purchase, extra, total: purchase + extra, known: purchase + extra > 0, loaded: true };
+    return { purchase, extra, total: purchase + extra, known: purchase > 0, loaded: true };
   }
   const total = car.purchasePrice + car.totalExpenses;
   return { purchase: car.purchasePrice, extra: car.totalExpenses, total, known: total > 0, loaded: false };

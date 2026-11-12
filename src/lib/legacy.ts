@@ -1,14 +1,12 @@
 // Avvalgi mashinalar, qo'lda kiritilgan oylik reja, naqd/nasiya ajratish va sotuvchi ma'lumoti.
 //
-// Backend hozircha bu maydonlarni bilmaydi (BACKEND-VAZIFALAR.md). Shu vaqtgacha:
-//  - avvalgi shartnoma belgisi va qo'lda kiritilgan reja shartnoma izohida (note) saqlanadi —
-//    server izohni qabul qiladi va qaytaradi, shuning uchun hamma kompyuterda ko'rinadi;
-//  - mashina sotuvchisi (ism, telefon) shu brauzerda saqlanadi.
-// Backend tayyor bo'lgach `.env` da VITE_API_V2=1 qilinadi: maydonlar serverga to'g'ridan-to'g'ri ketadi.
+// Bu maydonlar serverda saqlanadi (is_legacy, schedule, seller_name, seller_phone).
+// Eski backend bilan ishlash kerak bo'lsagina `.env` da VITE_API_V2=0 qilinadi: shunda avvalgi shartnoma belgisi va
+// qo'lda kiritilgan reja shartnoma izohida (note), sotuvchi esa shu brauzerda saqlanadi.
 import type { Car, DateStr, Sale, ScheduleRow } from '../api/types';
 import { parsePassportNote } from './passport';
 
-export const API_V2 = import.meta.env.VITE_API_V2 === '1';
+export const API_V2 = import.meta.env.VITE_API_V2 !== '0';
 
 /** Naqd: pul to'liq berilgan. Oy kiritilgan bo'lsa (1 oy bo'lsa ham) — nasiya. */
 export const isCashLike = (s: Sale) => s.type === 'cash' || s.months <= 0;

@@ -1287,3 +1287,71 @@ small, .small { font-size: 14px; }
 .login-hero .logo-lockup b { color: #7FA6F7; }
 .logo-lockup .logo-words > b { display: inline; letter-spacing: inherit; }
 .logo-lockup .logo-words { letter-spacing: -0.01em; }
+
+/* ---------- Ma'lumotlarni saqlash (hujjat ko'rinishidagi hisobot) ---------- */
+.export-controls { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; margin-bottom: 16px; }
+.export-period { width: 100%; max-width: 320px; }
+.month-stepper { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.export-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.report-paper { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: var(--radius); box-shadow: var(--shadow); padding: 32px; overflow-x: auto; }
+.report-paper .report-doc { min-width: 640px; }
+.report-doc { background: transparent; color: var(--ink); font-size: 12pt; line-height: 1.45; }
+.report-doc h1 { font-size: 18pt; margin: 0 0 2pt; color: var(--ink); }
+.report-doc h2 { font-size: 13pt; margin: 18pt 0 6pt; color: var(--ink); }
+.report-doc .rd-meta { color: var(--muted); margin: 0 0 12pt; }
+.report-doc table { width: 100%; border-collapse: collapse; margin-bottom: 6pt; }
+.report-doc th, .report-doc td { border: 1px solid var(--line); padding: 4pt 6pt; text-align: left; vertical-align: top; color: var(--ink); }
+.report-doc th { background: var(--track); font-weight: 700; }
+.report-doc td.num, .report-doc th.num { text-align: right; white-space: nowrap; }
+.report-doc tr.rd-total td { font-weight: 700; background: var(--track); }
+.report-doc .rd-empty { color: var(--muted); font-style: italic; }
+.report-doc .rd-summary td:first-child { width: 60%; }
+.report-doc h3 { font-size: 11.5pt; margin: 12pt 0 4pt; color: var(--accent-ink); }
+.report-doc table.rd-kv th { width: 38%; background: var(--track); font-weight: 600; }
+.report-doc .rd-year td { background: var(--accent-soft); font-weight: 700; color: var(--accent-ink); }
+.report-doc .rd-bad { color: var(--bad); font-weight: 700; }
+.report-doc .rd-ok { color: var(--ok); font-weight: 700; }
+.rd-section-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin: 28pt 0 12pt; padding-bottom: 8pt; border-bottom: 2px solid var(--line); }
+.rd-section-header h2 { margin: 0 !important; }
+.rd-section-tools { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rd-search-box { display: flex; align-items: center; gap: 6px; background: var(--track); border: 1px solid var(--line); border-radius: var(--radius-s); padding: 4px 10px; }
+.rd-search-icon { color: var(--muted); flex-shrink: 0; }
+.rd-search-input { background: transparent; border: none; color: var(--ink); font-family: inherit; font-size: 13px; outline: none; width: 190px; }
+.rd-search-clear { background: transparent; border: none; color: var(--muted); font-size: 12px; cursor: pointer; padding: 0 4px; }
+.rd-toggle-all-btn { background: var(--accent-soft); color: var(--accent-ink); border: 1px solid transparent; border-radius: var(--radius-s); padding: 6px 14px; font-size: 13px; font-weight: 600; font-family: inherit; cursor: pointer; }
+.rd-toggle-all-btn:hover { background: var(--accent); color: #fff; }
+.report-paper .rd-page.rd-page-interactive { border: 1px solid var(--line); border-radius: var(--radius-s); padding: 14px 18px; margin: 14px 0 0; background: var(--card); transition: border-color 0.15s ease; }
+.report-paper .rd-page.rd-page-interactive:hover { border-color: var(--accent); }
+.rd-car-accordion-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; cursor: pointer; user-select: none; }
+.rd-car-accordion-info { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.rd-car-accordion-info h2 { margin: 0 !important; font-size: 12.5pt; font-weight: 700; }
+.rd-car-badges { display: inline-flex; align-items: center; gap: 8px; }
+.rd-badge { display: inline-block; padding: 2px 8px; border-radius: 6px; font-size: 11px; font-weight: 600; }
+.rd-badge-sold { background: var(--ok-bg); color: var(--ok); }
+.rd-badge-stock { background: var(--closed-bg); color: var(--closed); }
+.rd-price-tag { font-size: 12px; font-weight: 700; background: var(--track); padding: 2px 8px; border-radius: 6px; }
+.rd-car-accordion-btn { display: inline-flex; align-items: center; gap: 6px; padding: 6px 14px; border-radius: 8px; font-size: 13px; font-weight: 600; font-family: inherit; background: var(--track); color: var(--ink); border: 1px solid var(--line); cursor: pointer; flex-shrink: 0; }
+.rd-car-accordion-header:hover .rd-car-accordion-btn { background: var(--accent); color: #fff; border-color: var(--accent); }
+.rd-car-accordion-content { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--line); }
+.rd-car-accordion-content.collapsed { display: none; }
+@media (max-width: 700px) {
+  .export-controls .segmented { width: 100%; }
+  .export-controls .segmented button { flex: 1; padding-inline: 6px; }
+  .export-actions { width: 100%; }
+  .export-actions .btn { flex: 1; }
+  .report-paper { padding: 16px; margin: 0 -4px; }
+  .report-paper .report-doc { min-width: 0; font-size: 10pt; word-break: break-word; }
+  .report-paper .report-doc th, .report-paper .report-doc td { padding: 3pt 4pt; }
+  .rd-car-accordion-header { flex-direction: column; align-items: stretch; gap: 10px; }
+  .rd-car-accordion-btn { width: 100%; justify-content: center; }
+  .rd-search-input { width: 100%; }
+}
+@media print {
+  .no-print, .page-header, .sidebar, .topbar, .bottom-nav { display: none !important; }
+  .report-paper { border: 0 !important; box-shadow: none !important; padding: 0 !important; overflow: visible !important; background: #fff !important; }
+  .report-paper .report-doc { min-width: 0 !important; background: #fff !important; color: #0f172a !important; }
+  .report-paper .report-doc * { color: #0f172a !important; }
+  .report-paper .report-doc th, .report-paper .report-doc td { border: 1px solid #cbd5e1 !important; }
+  .rd-car-accordion-btn, .rd-section-tools { display: none !important; }
+  .rd-car-accordion-content.collapsed { display: block !important; }
+}

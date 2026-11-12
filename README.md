@@ -1,7 +1,7 @@
 # AvtoHisob — veb-ilova (React + TypeScript)
 
 Avtosalon uchun: mashina ombori, tannarx va xarajatlar, foyda, naqd va nasiya sotuv, qarzdorlar, kassa, hisobotlar, bildirishnomalar.
-Mobil ilova (`../mobile`, Flutter) bilan bir xil backendga ulanadi.
+Mobil ilova (`../`, Flutter) bilan bir xil backendga ulanadi.
 
 ## Ishga tushirish (Node.js 20+)
 
@@ -17,7 +17,7 @@ npm run build      # TypeScript tekshiruvi + dist/
 - Summalar dollarda (`$`).
 - Foyda = sotilgan narx − olingan narx − mashina xarajatlari. Mashina xarajati sotilgandan keyin hisobga kiradi.
 - Reja muddati 1 oy va undan ko'p bo'lsa — nasiya, to'liq to'lov — naqd.
-- Umumiy xarajatlar (ijara, oylik...) hozircha brauzer xotirasida (`src/store/overheads.ts`).
+- Umumiy xarajatlar (ijara, oylik...) serverda saqlanadi (`/overheads`) — sayt va mobil ilovada bir xil.
 
 ## Tuzilma
 
