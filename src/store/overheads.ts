@@ -26,24 +26,28 @@ export function useOverheads(_owner?: string) {
     };
   }, [repo, status, toast]);
 
+  /** Serverga saqlaydi; xato bo'lsa tashlaydi (chaqiruvchi oyna xabarni ko'rsatadi). */
   const add = useCallback(
-    (o: Omit<Overhead, 'id'>) => {
-      repo
-        .addOverhead(o)
-        .then((saved) => setList((l) => sorted([saved, ...l])))
-        .catch((e) => toast(errorText(e), true));
+    async (o: Omit<Overhead, 'id'>) => {
+      const saved = await repo.addOverhead(o);
+      setList((l) => sorted([saved, ...l]));
     },
-    [repo, toast],
+    [repo],
   );
 
+  /** Ro'yxatdan darhol olib tashlaydi; server rad etsa qaytaradi. Natija: muvaffaqiyatli bo'ldimi. */
   const remove = useCallback(
-    (id: string) => {
+    async (id: string) => {
       const before = listRef.current;
       setList((l) => l.filter((o) => o.id !== id));
-      repo.deleteOverhead(id).catch((e) => {
+      try {
+        await repo.deleteOverhead(id);
+        return true;
+      } catch (e) {
         setList(before);
         toast(errorText(e), true);
-      });
+        return false;
+      }
     },
     [repo, toast],
   );

@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { CalendarDays, Car as CarIcon, MoreVertical, Pencil, Tag, Trash2 } from 'lucide-react';
 import type { Car } from '../api/types';
 import { daysBetween, formatDate, today } from '../lib/dates';
+import { useFirstPhoto } from '../lib/carPhotos';
 import { plateText } from '../lib/plate';
 import { Pill } from './ui';
 
@@ -20,22 +21,33 @@ export function CarCard({ car, onDelete, canDelete, soldTo }: { car: Car; onDele
   const nav = useNavigate();
   const [menu, setMenu] = useState(false);
   const ref = useRef<HTMLDivElement>(null);
+  const toggle = useRef<HTMLButtonElement>(null);
   const days = daysBetween(car.createdAt, today());
+  const photo = useFirstPhoto(car.id, car.coverPhotoId);
 
   useEffect(() => {
     if (!menu) return;
     const close = (e: MouseEvent) => !ref.current?.contains(e.target as Node) && setMenu(false);
+    // Escape — menyu yopiladi va fokus "⋮" tugmasiga qaytadi (klaviatura bilan ishlash uchun).
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      setMenu(false);
+      toggle.current?.focus();
+    };
     document.addEventListener('mousedown', close);
-    return () => document.removeEventListener('mousedown', close);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', close);
+      document.removeEventListener('keydown', onKey);
+    };
   }, [menu]);
 
   const sold = car.status === 'sold';
   return (
     <article className="car-card card">
       <button type="button" className="car-card-main" onClick={() => nav(`/cars/${car.id}`)}>
-        <div className="car-thumb">
-          <CarIcon size={30} />
-        </div>
+        <div className={photo ? 'car-thumb has-photo' : 'car-thumb'}>{photo ? <img src={photo} alt="" loading="lazy" /> : <CarIcon size={30} />}</div>
         <div className="min0 grow">
           <h3 className="ellipsis">{car.model}</h3>
           <div className="row gap-s wrap center-y">
@@ -60,7 +72,7 @@ export function CarCard({ car, onDelete, canDelete, soldTo }: { car: Car; onDele
             <span>Sotish</span>
           </button>
           <div className="menu-wrap" ref={ref}>
-            <button type="button" className="icon-btn" aria-label="Amallar" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
+            <button ref={toggle} type="button" className="icon-btn" aria-label="Amallar" aria-haspopup="menu" aria-expanded={menu} onClick={() => setMenu((v) => !v)}>
               <MoreVertical size={18} />
             </button>
             {menu && (

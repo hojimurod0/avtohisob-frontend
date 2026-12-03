@@ -1,183 +1,51 @@
 // Sinov rejimi (`npm run dev:mock`): serversiz, brauzer xotirasidagi namunaviy ma'lumotlar bilan.
 // Dizayn va sahifalarni internet/serversiz tekshirish uchun. Ishlab chiqarishda ishlatilmaydi.
-import { addMonths, today } from '../lib/dates';
+import { isPurchase } from '../lib/costs';
+import { today } from '../lib/dates';
+import { formatMoney, phoneDigits, toApiPhone } from '../lib/format';
 import { calculatePlan, summarizeSale } from '../lib/installment';
 import { carPlatePayload, formatUzPlate, normalizePlate } from '../lib/plate';
-import { AppError } from './http';
-import type { AppNotification, Car, DataSnapshot, Expense, Overhead, Payment, Repository, Sale, Settings } from './types';
+import { AppError, FORBIDDEN_FOR_STAFF_TEXT } from './http';
+import { load, paymentRow, save } from './mockSeed';
+import type { AppNotification, AppUser, Car, CarPhoto, CreatedBy, Overhead, Repository, Sale, StaffMember } from './types';
 
-const KEY = 'avtohisob.mock.v5-round';
+export { resetMock } from './mockSeed';
+
+/** '1' — egasi, 'staff:<id>' — xodim. */
 const SESSION = 'avtohisob.mock.session';
 
-interface DB extends DataSnapshot {
-  expenses: Expense[];
-  overheads?: Overhead[];
-  /** Serverdagi kabi xom raqam (masalan "RAQAMSIZK9X2QA") — takrorlanishni tekshirish uchun. */
-  plates?: Record<string, string>;
-  settings: Settings;
-  seq: number;
-  receipt: number;
+function sessionValue(): string | null {
+  try {
+    return localStorage.getItem(SESSION);
+  } catch {
+    return null;
+  }
+}
+
+function setSession(v: string | null) {
+  try {
+    if (v) localStorage.setItem(SESSION, v);
+    else localStorage.removeItem(SESSION);
+  } catch {
+    /* */
+  }
+}
+
+/** Mijozga ochiq havola tokeni (≥32 belgi, taxmin qilib bo'lmaydigan). */
+function randomToken(): string {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
 }
 
 const delay = <T>(v: T, ms = 150) => new Promise<T>((r) => setTimeout(() => r(v), ms));
 
-/** Namunaviy umumiy xarajatlar (ijara, reklama) — sinov rejimi uchun. */
-function demoOverheads(): Overhead[] {
-  const t = today();
-  const m = (n: number) => addMonths(t, -n).slice(0, 8) + '05';
-  let i = 0;
-  const o = (date: string, category: string, amount: number, note = ''): Overhead => ({ id: `oh${++i}`, date, category, amount, note });
-  return [o(m(0), 'Ijara', 200, 'Avtosalon maydoni'), o(m(0), 'Reklama', 50, 'Instagram, OLX'), o(m(1), 'Ijara', 200, 'Avtosalon maydoni'), o(m(2), 'Ijara', 200, 'Avtosalon maydoni')];
-}
-
-function seed(): DB {
-  const t = today();
-  const ago = (n: number) => addMonths(t, -n);
-  const db: DB = {
-    cars: [],
-    sales: [],
-    payments: [],
-    expenses: [],
-    settings: { dealershipName: 'Avto Lux', accountantPhone: '+998901112233', reminderEnabled: true, reminderTime: '09:00' },
-    seq: 100,
-    receipt: 0,
-  };
-  const car = (model: string, year: number, plate: string, created: string, status: Car['status'] = 'stock'): Car => {
-    const c: Car = { id: `c${++db.seq}`, model, year, plate: formatUzPlate(plate), status, price: 0, purchasePrice: 0, totalExpenses: 0, createdAt: created };
-    db.cars.push(c);
-    return c;
-  };
-  const expense = (c: Car, title: string, amount: number, date: string) => {
-    db.expenses.push({ id: `e${++db.seq}`, carId: c.id, title, amount, date });
-    c.totalExpenses += amount;
-  };
-  const pay = (s: Sale, amount: number, date: string, kind: Payment['kind'] = 'installment') =>
-    db.payments.push({
-      id: `p${++db.seq}`,
-      saleId: s.id,
-      date,
-      amount,
-      kind,
-      method: 'cash',
-      note: '',
-      contractAmount: null,
-      receiptNumber: `KVT-${String(++db.receipt).padStart(6, '0')}`,
-      isVoided: false,
-      voidReason: '',
-      voidedAt: null,
-    });
-  const sell = (c: Car, buyer: string, phone: string, type: Sale['type'], date: string, price: number, down = 0, months = 0): Sale => {
-    c.status = 'sold';
-    const plan = calculatePlan(price, down, months);
-    const s: Sale = {
-      id: `s${++db.seq}`,
-      carId: c.id,
-      car: { model: c.model, plate: c.plate, year: c.year },
-      buyerName: buyer,
-      buyerPhone: phone,
-      passportNumber: '',
-      passportPinfl: '',
-      passportPhoto: '',
-      passportPhotoBack: '',
-      type,
-      saleDate: date,
-      price,
-      downPayment: type === 'cash' ? price : down,
-      actualDownPayment: type === 'cash' ? price : down,
-      months: type === 'plan' ? months : 0,
-      firstDueDate: type === 'plan' ? addMonths(date, 1) : null,
-      monthlyPayment: type === 'plan' ? plan.monthly : 0,
-      lastPayment: type === 'plan' ? plan.lastMonthly : 0,
-      financed: type === 'plan' ? plan.financed : 0,
-      note: '',
-      promiseDate: null,
-      promiseNote: '',
-      status: 'active',
-      createdAt: date,
-    };
-    db.sales.push(s);
-    if (type === 'cash') pay(s, price, date, 'cash');
-    else if (down > 0) pay(s, down, date, 'down');
-    return s;
-  };
-
-  // Namunaviy avtosalon (narxlar — O'zbekiston bozori, 2026-yil oktabr, dollarda):
-  // olingan narx bozordan biroz past, sotilgan narx bozor narxiga yaqin. Summalar yaxlit:
-  // (narx − boshlang'ich) oylarga qoldiqsiz bo'linadi — oylik to'lov butun son chiqadi.
-  const bought = (c: Car, amount: number, seller: string, date: string) => {
-    c.sellerName = seller;
-    expense(c, 'Mashina olingan narxi', amount, date);
-  };
-  const monthlyPays = (s: Sale, count: number) => {
-    const plan = calculatePlan(s.price, s.downPayment, s.months);
-    for (let i = 1; i <= count; i++) pay(s, plan.monthly, addMonths(s.saleDate, i));
-  };
-  const thisMonthStart = `${t.slice(0, 8)}01`;
-
-  // 1) QARZDOR — Gentra, nasiya 10 oy: 1-oyni to'ladi, 2- va 3-oy to'lanmagan.
-  const gentra = car('Gentra', 2023, '01D456CC', ago(5), 'sold');
-  bought(gentra, 11_000, 'Bekzod Yusupov', ago(5));
-  expense(gentra, 'Ta’mir', 200, ago(5));
-  const sGentra = sell(gentra, 'Abror Toshmatov', '+998935554411', 'plan', ago(4), 13_000, 3_000, 10);
-  monthlyPays(sGentra, 1);
-
-  // 2) NASIYA, o'z vaqtida — Cobalt, 12 oy: o'tgan 4 oyni to'lagan, bugun navbatdagi to'lov kuni.
-  const cobalt = car('Cobalt', 2023, '10C123BA', ago(6), 'sold');
-  bought(cobalt, 10_000, 'Otabek Rahimov', ago(6));
-  const sCobalt = sell(cobalt, 'Sardor Karimov', '+998901234567', 'plan', ago(5), 12_000, 3_000, 12);
-  monthlyPays(sCobalt, 4);
-
-  // 3) NASIYA, o'z vaqtida — Onix, 10 oy: 1-oyni to'lagan.
-  const onix = car('Onix', 2024, '01E777EA', ago(3), 'sold');
-  bought(onix, 12_000, 'Javohir Aliyev', ago(3));
-  expense(onix, 'Polirovka va tonirovka', 200, ago(3));
-  const sOnix = sell(onix, 'Dilnoza Ergasheva', '+998977778899', 'plan', ago(2), 14_000, 4_000, 10);
-  monthlyPays(sOnix, 1);
-
-  // 4) NAQD sotilgan — Damas, shu oyda.
-  const damas = car('Damas', 2022, '40F321FE', ago(1), 'sold');
-  bought(damas, 5_500, 'Ulug‘bek Norov', ago(1));
-  expense(damas, 'Hujjat rasmiylashtirish', 100, ago(1));
-  sell(damas, 'Jasur Olimov', '+998909998877', 'cash', thisMonthStart, 6_500);
-
-  // 5-6) OMBORDA — Lacetti va Labo, sotish narxi belgilangan.
-  const lacetti = car('Lacetti', 2013, '01G654FF', ago(1));
-  bought(lacetti, 6_000, 'Sherzod Qodirov', ago(1));
-  expense(lacetti, 'Bo‘yoq ishlari', 200, ago(1));
-  lacetti.price = 7_000;
-  const labo = car('Labo', 2023, '01H808HA', t);
-  bought(labo, 6_500, 'Farhod Ismoilov', t);
-  labo.price = 7_500;
-  db.overheads = demoOverheads();
-  return db;
-}
-
-function load(): DB {
-  try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) {
-      const saved = JSON.parse(raw) as DB;
-      saved.overheads ??= demoOverheads();
-      return saved;
-    }
-  } catch {
-    /* */
-  }
-  const db = seed();
-  save(db);
-  return db;
-}
-
-function save(db: DB) {
-  try {
-    localStorage.setItem(KEY, JSON.stringify(db));
-  } catch {
-    /* */
-  }
-}
+/** Sinov rejimi: mashina rasmlari xotirada. */
+const mockPhotos: Record<string, CarPhoto[]> = {};
 
 export function createMockRepository(): Repository {
   let db = load();
+  const idempotent = new Map<string, string>();
   const commit = () => save(db);
   const sale = (id: string) => {
     const s = db.sales.find((x) => x.id === id);
@@ -185,41 +53,104 @@ export function createMockRepository(): Repository {
     return s;
   };
 
+  const OWNER = { id: 'u1', name: 'Sinov foydalanuvchi', phone: '+998900000000' };
+  const staffList = () => (db.staff ??= []);
+  /** Joriy xodim (xodim sessiyasi bo'lsa). */
+  const currentStaff = () => {
+    const v = sessionValue();
+    return v?.startsWith('staff:') ? staffList().find((x) => x.id === v.slice(6)) ?? null : null;
+  };
+  const isStaff = () => sessionValue()?.startsWith('staff:') ?? false;
+  /** Server kabi: xodim tokeni bilan faqat egasiga ruxsat etilgan amal — 403 FORBIDDEN_FOR_STAFF. */
+  const ownerOnly = () => {
+    if (isStaff()) throw new AppError(FORBIDDEN_FOR_STAFF_TEXT, 403, [], 'FORBIDDEN_FOR_STAFF');
+  };
+  const author = (): CreatedBy => {
+    const st = currentStaff();
+    return st ? { id: st.id, name: st.name } : { id: OWNER.id, name: OWNER.name };
+  };
+  /** Server `carCostFields` kabi: purchase_price, expenses_total, cost_total, profit, sold_by. */
+  const withMoney = (c: Car): Car => {
+    const list = db.expenses.filter((e) => e.carId === c.id);
+    const purchasePrice = list.filter(isPurchase).reduce((a, e) => a + e.amount, 0);
+    const costTotal = list.reduce((a, e) => a + e.amount, 0);
+    const sale = c.status === 'sold' ? db.sales.find((s) => s.carId === c.id && s.status !== 'cancelled') : undefined;
+    return {
+      ...c,
+      purchasePrice,
+      totalExpenses: costTotal,
+      expensesTotal: costTotal - purchasePrice,
+      costTotal,
+      profit: sale && purchasePrice > 0 ? sale.price - costTotal : null,
+      createdBy: c.createdBy ?? null,
+      soldBy: sale?.createdBy ?? null,
+    };
+  };
+  const userOf = (): AppUser => {
+    const st = currentStaff();
+    if (st) {
+      if (!st.isActive) throw new AppError('Akkauntingiz bloklangan. Salon egasiga murojaat qiling', 401, [], 'STAFF_BLOCKED');
+      return { id: st.id, name: st.name, phone: st.phone, role: 'staff', position: st.position, dealershipName: db.settings.dealershipName };
+    }
+    return { ...OWNER, role: 'owner', dealershipName: db.settings.dealershipName };
+  };
+  const publicStaff = (st: StaffMember & { pin: string }): StaffMember => {
+    const { pin: _pin, ...rest } = st;
+    return rest;
+  };
+  const staffById = (id: string) => {
+    const st = staffList().find((x) => x.id === id);
+    if (!st) throw new AppError('Xodim topilmadi', 404);
+    return st;
+  };
+  const phoneTaken = (phone: string) => phoneDigits(phone) === phoneDigits(OWNER.phone) || staffList().some((x) => phoneDigits(x.phone) === phoneDigits(phone));
+
   let notifCalls = 0;
   const notifs: AppNotification[] = [
     { id: 'n1', title: 'Abror Toshmatovning to‘lovi kechikyapti', body: 'Qo‘ng‘iroq qiling', type: 'daily_overdue', isRead: false, saleId: db.sales[0]?.id ?? null, createdAt: new Date().toISOString() },
-    { id: 'n2', title: 'Yangi sotuv', body: 'Malibu 2 — Dilshod Rahimov, Naqd', type: 'sale_created', isRead: true, saleId: null, createdAt: new Date(Date.now() - 86_400_000).toISOString() },
   ];
+  // "Yangi sotuv" — soxta bazadagi haqiqiy naqd sotuvdan (mijozlar ro'yxatida bor odam).
+  const cashSale = db.sales.find((x) => x.type === 'cash');
+  if (cashSale)
+    notifs.push({ id: 'n2', title: 'Yangi sotuv', body: `${cashSale.car?.model ?? 'Mashina'} — ${cashSale.buyerName}, Naqd`, type: 'sale_created', isRead: true, saleId: cashSale.id, createdAt: new Date(Date.now() - 86_400_000).toISOString() });
 
   return {
     mode: 'mock',
-    hasSession: () => {
-      try {
-        return localStorage.getItem(SESSION) === '1';
-      } catch {
-        return false;
-      }
-    },
+    hasSession: () => !!sessionValue(),
     async login(phone, password) {
       if (!/^\d{4}$/.test(password)) throw new AppError('Telefon yoki parol noto‘g‘ri', 401);
-      try {
-        localStorage.setItem(SESSION, '1');
-      } catch {
-        /* */
-      }
-      return delay({ id: 'u1', name: 'Sinov foydalanuvchi', phone, role: 'owner' as const, dealershipName: db.settings.dealershipName });
+      // Sinov: xodim telefoni bilan kirilsa — xodim rejimi (PIN tekshiriladi), boshqa raqam — egasi.
+      const st = staffList().find((x) => phoneDigits(x.phone) === phoneDigits(phone));
+      if (st) {
+        if (st.pin !== password) throw new AppError('Telefon yoki parol noto‘g‘ri', 401);
+        if (!st.isActive) throw new AppError('Akkauntingiz bloklangan. Salon egasiga murojaat qiling', 403, [], 'STAFF_BLOCKED');
+        st.lastLoginAt = new Date().toISOString();
+        commit();
+        setSession(`staff:${st.id}`);
+      } else setSession('1');
+      return delay(userOf());
     },
-    me: async () => delay({ id: 'u1', name: 'Sinov foydalanuvchi', phone: '+998900000000', role: 'owner' as const, dealershipName: db.settings.dealershipName }),
+    me: async () => delay(userOf()),
     async logout() {
-      try {
-        localStorage.removeItem(SESSION);
-      } catch {
-        /* */
-      }
+      setSession(null);
     },
-    changePassword: async () => delay(undefined),
-    loadAll: async () => delay({ cars: [...db.cars], sales: db.sales.filter((s) => s.status !== 'cancelled'), payments: [...db.payments] }, 250),
-    getCashReport: async () => null,
+    async changePassword(_old, next) {
+      const st = currentStaff();
+      if (st) {
+        st.pin = next;
+        commit();
+      }
+      return delay(undefined);
+    },
+    loadAll: async () => {
+      // Server kabi (v3): xodim ham individual tannarx va foydani ko'radi; pul maydonlari xarajatlardan hisoblanadi.
+      const cars = db.cars.map(withMoney);
+      return delay({ cars, sales: db.sales.filter((s) => s.status !== 'cancelled').map((s) => ({ ...s })), payments: [...db.payments] }, 250);
+    },
+    getCashReport: async () => {
+      ownerOnly();
+      return null;
+    },
 
     async saveCar(d) {
       // Server qoidasi: omborda bir xil raqamli ikkita mashina bo'lmaydi (409 CAR_ALREADY_IN_STOCK).
@@ -234,32 +165,42 @@ export function createMockRepository(): Repository {
         if (!c) throw new AppError('Mashina topilmadi', 404);
         if (c.status === 'sold') throw new AppError('Sotilgan mashinani tahrirlab bo‘lmaydi', 409);
         Object.assign(c, { model: d.model.trim(), year: d.year, price: d.price, sellerName: d.sellerName ?? '', sellerPhone: d.sellerPhone ?? '' });
+        if (d.sellerPassport !== undefined) c.sellerPassport = d.sellerPassport.trim();
+        if (d.sellerPinfl !== undefined) c.sellerPinfl = d.sellerPinfl.trim();
+        if (d.color !== undefined) c.color = d.color.trim();
+        if (d.mileage !== undefined) c.mileage = d.mileage;
         if (raw !== null) {
           c.plate = formatUzPlate(raw);
           db.plates[c.id] = raw;
         }
         commit();
-        return delay({ ...c });
+        return delay(withMoney(c));
       }
-      const c: Car = { id: `c${++db.seq}`, model: d.model.trim(), year: d.year, plate: formatUzPlate(raw ?? ''), status: 'stock', price: d.price, purchasePrice: 0, totalExpenses: 0, createdAt: d.createdAt ?? today(), sellerName: d.sellerName ?? '', sellerPhone: d.sellerPhone ?? '' };
+      const c: Car = { id: `c${++db.seq}`, model: d.model.trim(), year: d.year, plate: formatUzPlate(raw ?? ''), status: 'stock', price: d.price, purchasePrice: 0, totalExpenses: 0, expensesTotal: 0, costTotal: 0, profit: null, createdBy: author(), createdAt: d.createdAt ?? today(), sellerName: d.sellerName ?? '', sellerPhone: d.sellerPhone ?? '', sellerPassport: (d.sellerPassport ?? '').trim(), sellerPinfl: (d.sellerPinfl ?? '').trim(), color: (d.color ?? '').trim(), mileage: d.mileage ?? null };
       db.plates[c.id] = raw ?? '';
       db.cars.unshift(c);
       commit();
-      return delay({ ...c });
+      return delay(withMoney(c));
     },
     async deleteCar(id) {
+      ownerOnly();
       db.cars = db.cars.filter((c) => c.id !== id);
       commit();
     },
     getExpenses: async (carId) => delay(db.expenses.filter((e) => e.carId === carId)),
-    getOverheads: async () => delay([...(db.overheads ?? [])]),
+    getOverheads: async () => {
+      ownerOnly();
+      return delay([...(db.overheads ?? [])]);
+    },
     async addOverhead(o) {
+      ownerOnly();
       const row: Overhead = { ...o, id: `oh${++db.seq}` };
       (db.overheads ??= []).unshift(row);
       commit();
       return delay(row);
     },
     async deleteOverhead(id) {
+      ownerOnly();
       db.overheads = (db.overheads ?? []).filter((x) => x.id !== id);
       commit();
     },
@@ -269,7 +210,21 @@ export function createMockRepository(): Repository {
       if (c) c.totalExpenses += e.amount;
       commit();
     },
+    async getCarPhotos(carId) {
+      return delay((mockPhotos[carId] ?? []).map((p, i) => ({ ...p, position: i })));
+    },
+    async addCarPhoto(carId, file) {
+      const list = (mockPhotos[carId] ??= []);
+      const p = { id: `ph-${Date.now()}`, carId, url: URL.createObjectURL(file), position: list.length };
+      list.push(p);
+      return delay(p);
+    },
+    async deleteCarPhoto(carId, photoId) {
+      mockPhotos[carId] = (mockPhotos[carId] ?? []).filter((p) => p.id !== photoId);
+      return delay(undefined);
+    },
     async deleteExpense(id) {
+      ownerOnly();
       const e = db.expenses.find((x) => x.id === id);
       db.expenses = db.expenses.filter((x) => x.id !== id);
       const c = e && db.cars.find((x) => x.id === e.carId);
@@ -310,30 +265,20 @@ export function createMockRepository(): Repository {
         promiseNote: '',
         status: 'active',
         createdAt: today(),
+        createdBy: author(),
+        publicLink: null,
       };
       db.sales.push(s);
       const first = isPlanSale ? d.downPayment : d.price;
-      if (first > 0)
-        db.payments.push({
-          id: `p${++db.seq}`,
-          saleId: s.id,
-          date: d.saleDate,
-          amount: first,
-          kind: isPlanSale ? 'down' : 'cash',
-          method: 'cash',
-          note: '',
-          contractAmount: null,
-          receiptNumber: `KVT-${String(++db.receipt).padStart(6, '0')}`,
-          isVoided: false,
-          voidReason: '',
-          voidedAt: null,
-        });
+      if (first > 0) db.payments.push({ ...paymentRow(db, s.id, d.saleDate, first, isPlanSale ? 'down' : 'cash'), createdBy: author() });
       commit();
       return delay(s.id);
     },
     async cancelSale(saleId) {
+      ownerOnly();
       const s = sale(saleId);
       s.status = 'cancelled';
+      s.publicLink = null; // sotuv bekor qilinsa havola ishlamaydi
       const c = db.cars.find((x) => x.id === s.carId);
       if (c) c.status = 'stock';
       db.payments.forEach((p) => {
@@ -360,22 +305,31 @@ export function createMockRepository(): Repository {
       return delay(undefined);
     },
     async addPayment(p) {
+      // Backend kabi: bir xil Idempotency-Key bilan qayta yuborilsa — avvalgi to'lov qaytadi.
+      const seen = p.idempotencyKey ? idempotent.get(p.idempotencyKey) : undefined;
+      if (seen) return delay({ receiptNumber: seen });
       const s = sale(p.saleId);
       const sum = summarizeSale(s, db.payments.filter((x) => x.saleId === s.id));
       if (p.amount > sum.remaining) throw new AppError('Qoldiq qarzdan ko‘p summa kiritildi', 422);
-      const receiptNumber = `KVT-${String(++db.receipt).padStart(6, '0')}`;
-      db.payments.push({ id: `p${++db.seq}`, saleId: s.id, date: p.date, amount: p.amount, kind: 'installment', method: p.method, note: p.note, contractAmount: null, receiptNumber, isVoided: false, voidReason: '', voidedAt: null });
+      const row = { ...paymentRow(db, s.id, p.date, p.amount, 'installment', p.method, p.note), createdBy: author() };
+      db.payments.push(row);
       commit();
-      return delay({ receiptNumber });
+      if (p.idempotencyKey) idempotent.set(p.idempotencyKey, row.receiptNumber);
+      return delay({ receiptNumber: row.receiptNumber });
     },
     async voidPayment(id, reason) {
+      ownerOnly();
       const p = db.payments.find((x) => x.id === id);
       if (p) Object.assign(p, { isVoided: true, voidReason: reason, voidedAt: new Date().toISOString() });
       commit();
     },
     getReportText: async () => null,
-    getSettings: async () => delay({ ...db.settings }),
+    getSettings: async () => {
+      ownerOnly();
+      return delay({ ...db.settings });
+    },
     async saveSettings(patch) {
+      ownerOnly();
       db.settings = { ...db.settings, ...patch };
       commit();
       return delay({ ...db.settings });
@@ -384,10 +338,13 @@ export function createMockRepository(): Repository {
       // Sinov: har 2-tekshiruvda yangi xabar "keladi" (ovoz va belgi ishlashini ko'rish uchun).
       notifCalls++;
       if (notifCalls > 1 && notifCalls % 2 === 0) {
-        const s = db.sales[notifCalls % Math.max(1, db.sales.length)];
-        notifs.unshift({ id: `n${Date.now()}`, title: 'To‘lov qabul qilindi', body: `${s?.buyerName ?? 'Mijoz'} — 450 (Naqd)`, type: 'payment_received', isRead: false, saleId: s?.id ?? null, createdAt: new Date().toISOString() });
+        // Faqat nasiya mijozidan: oylik to'lov, summa "$450" ko'rinishida (haqiqiy backend matniga o'xshash).
+        const plans = db.sales.filter((x) => x.type === 'plan');
+        const s = plans[notifCalls % Math.max(1, plans.length)];
+        if (s)
+          notifs.unshift({ id: `n${Date.now()}`, title: 'To‘lov qabul qilindi', body: `${s.buyerName} — ${formatMoney(450)} (oylik to‘lov, naqd pul)`, type: 'payment_received', isRead: false, saleId: s.id, createdAt: new Date().toISOString() });
       }
-      return delay(notifs.map((n) => ({ ...n })));
+      return delay({ items: notifs.map((n) => ({ ...n })), unreadCount: notifs.filter((n) => !n.isRead).length });
     },
     async markNotificationRead(id) {
       const n = notifs.find((x) => x.id === id);
@@ -398,12 +355,76 @@ export function createMockRepository(): Repository {
       if (c) Object.assign(c, { sellerName: name.trim(), sellerPhone: phone.trim() });
       commit();
     },
+    async updateCarSellerPassport(id, number, pinfl) {
+      const c = db.cars.find((x) => x.id === id);
+      if (c) Object.assign(c, { sellerPassport: number.trim(), sellerPinfl: pinfl.trim() });
+      commit();
+    },
+    async uploadCarPassportPhoto(id, side, file) {
+      const c = db.cars.find((x) => x.id === id);
+      if (!c) throw new AppError('Mashina topilmadi', 404);
+      const url = URL.createObjectURL(file);
+      if (side === 'back') c.sellerPassportPhotoBack = url;
+      else c.sellerPassportPhoto = url;
+      commit();
+      return delay(undefined);
+    },
     async markAllNotificationsRead() {
       for (const n of notifs) n.isRead = true;
     },
+
+    async getStaff() {
+      ownerOnly();
+      return delay(staffList().map(publicStaff));
+    },
+    async createStaff(d) {
+      ownerOnly();
+      if (phoneTaken(d.phone)) throw new AppError('Bu telefon raqam tizimda allaqachon bor', 409, [], 'PHONE_ALREADY_EXISTS');
+      const st = { id: `st${++db.seq}`, name: d.name.trim(), phone: toApiPhone(d.phone), position: d.position.trim(), isActive: true, lastLoginAt: null, createdAt: new Date().toISOString(), pin: d.pin };
+      staffList().push(st);
+      commit();
+      return delay(publicStaff(st));
+    },
+    async updateStaff(id, patch) {
+      ownerOnly();
+      const st = staffById(id);
+      if (patch.name !== undefined) st.name = patch.name.trim();
+      if (patch.position !== undefined) st.position = patch.position.trim();
+      if (patch.isActive !== undefined) st.isActive = patch.isActive;
+      commit();
+      return delay(publicStaff(st));
+    },
+    async resetStaffPin(id, pin) {
+      ownerOnly();
+      staffById(id).pin = pin;
+      commit();
+      return delay(undefined);
+    },
+    async deleteStaff(id) {
+      ownerOnly();
+      const st = staffById(id);
+      db.staff = staffList().filter((x) => x.id !== st.id);
+      commit();
+      return delay(undefined);
+    },
+
+    async createPublicLink(saleId) {
+      const s = sale(saleId);
+      if (s.status === 'cancelled') throw new AppError('Sotuv bekor qilingan', 409, [], 'SALE_CANCELLED');
+      s.publicLink ??= { token: randomToken(), createdAt: new Date().toISOString() };
+      commit();
+      return delay({ ...s.publicLink });
+    },
+    async deletePublicLink(saleId) {
+      sale(saleId).publicLink = null;
+      commit();
+      return delay(undefined);
+    },
+
     async createLegacySale(d) {
+      ownerOnly();
       const isPlan = d.schedule.length > 0;
-      const car = await this.saveCar({ model: d.model, year: d.year, plate: d.plate, price: d.price, sellerName: d.sellerName, sellerPhone: d.sellerPhone, createdAt: d.saleDate });
+      const car = await this.saveCar({ model: d.model, year: d.year, plate: d.plate, price: d.price, sellerName: d.sellerName, sellerPhone: d.sellerPhone, color: d.color, mileage: d.mileage, createdAt: d.saleDate });
       const saleId = await this.createSale({
         carId: car.id,
         buyerName: d.buyerName,
@@ -423,12 +444,4 @@ export function createMockRepository(): Repository {
       return saleId;
     },
   };
-}
-
-export function resetMock() {
-  try {
-    localStorage.removeItem(KEY);
-  } catch {
-    /* */
-  }
 }

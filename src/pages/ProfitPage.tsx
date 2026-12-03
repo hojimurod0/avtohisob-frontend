@@ -3,9 +3,10 @@ import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Car as CarIcon, ChevronLeft, ChevronRight, Info, Plus, Receipt, Trash2, TrendingUp, Wrench } from 'lucide-react';
 import { PlateBadge } from '../components/CarCard';
+import { OverheadModal } from '../components/OverheadModal';
 import { shortMoney, SimpleBars, type BarItem } from '../components/SimpleBars';
-import { Banner, Button, Card, DateField, Empty, IconButton, Modal, MoneyField, PageHeader, ReportPageSkeleton, Segmented, TextField } from '../components/ui';
-import { inPeriod, isPurchase, OVERHEAD_CATEGORIES, overheadTotal, totalsOf, type SaleProfit } from '../lib/costs';
+import { Banner, Button, Card, Empty, IconButton, PageHeader, ReportPageSkeleton, Segmented } from '../components/ui';
+import { inPeriod, isPurchase, overheadTotal, totalsOf, type SaleProfit } from '../lib/costs';
 import { addMonthKey, formatDate, formatMonthYear, monthKey, monthShort, today } from '../lib/dates';
 import { compactMoney, cx, formatMoney } from '../lib/format';
 import { useApp } from '../store/app';
@@ -38,9 +39,6 @@ export default function ProfitPage() {
 
   // Avvalgi (tarixdan kiritilgan) shartnomalarda olingan narx yo'q — foydaga qo'shilmaydi.
   const own = useMemo(() => sales.filter((s) => !s.legacy), [sales]);
-  useEffect(() => {
-    void loadExpenses([...own.map((s) => s.carId), ...stock.map((c) => c.id)]);
-  }, [own, stock, loadExpenses]);
 
   const period = mode === 'month' ? month : mode === 'year' ? String(year) : 'all';
   const periodLabel = mode === 'month' ? formatMonthYear(month) : mode === 'year' ? `${year}-yil` : 'Butun davr';
@@ -73,6 +71,16 @@ export default function ProfitPage() {
     const stockExtraCars = stock.filter((c) => costOf(c).extra > 0).length;
     return { rows, totals, overhead, expenses, profit, lines, stockExtra, stockExtraCars };
   }, [own, period, profitOf, expensesOf, overheads.list, stock, costOf]);
+
+  // P-6: tannarx va foyda serverdagi `cost_total`/`expenses_total` dan (GET /cars) — barcha mashina xarajatlarini
+  // yuklash shart emas. Xarajatlar ro'yxati (tafsilot) uchun faqat shu davrda sotilgan, qo'shimcha xarajati bor mashinalar.
+  const detailIds = view.rows
+    .filter((r) => r.profit !== null && (r.car ? r.car.expensesTotal > 0 : true))
+    .map((r) => r.sale.carId)
+    .join(',');
+  useEffect(() => {
+    if (detailIds) void loadExpenses(detailIds.split(','));
+  }, [detailIds, loadExpenses]);
 
   // Oyma-oy foyda diagrammasi: oy rejimida — tanlangan oygacha 6 oy, yil rejimida — o'sha yil, hammasida — oxirgi 12 oy.
   const chart = useMemo<BarItem[]>(() => {
@@ -176,6 +184,7 @@ export default function ProfitPage() {
 
       <p className="chart-hint">
         Mashinaga ketgan xarajat (ta’mir, hujjat va h.k.) o‘sha mashina <b>sotilgandan keyin</b> foyda hisobiga qo‘shiladi.
+        Bu yerdagi foydadan <b>umumiy xarajatlar</b> (ijara, xodimlar oyligi va h.k.) ham ayrilgan, shuning uchun u mashina sahifasidagi foydalar yig‘indisidan kam bo‘lishi mumkin.
         {view.stockExtra > 0 && (
           <>
             {' '}
@@ -241,12 +250,12 @@ export default function ProfitPage() {
                     </td>
                     {r.cost.known ? (
                       <>
-                        <td className="r">{formatMoney(r.cost.purchase)}</td>
-                        <td className="r">{r.cost.extra ? formatMoney(r.cost.extra) : <span className="muted">—</span>}</td>
-                        <td className="r">
+                        <td className="r" data-label="Olingan narxi">{formatMoney(r.cost.purchase)}</td>
+                        <td className="r" data-label="Xarajat">{r.cost.extra ? formatMoney(r.cost.extra) : <span className="muted">—</span>}</td>
+                        <td className="r" data-label="Sotilgan narxi">
                           <b>{formatMoney(r.revenue)}</b>
                         </td>
-                        <td className="r">
+                        <td className="r" data-label="Foyda">
                           <span className={cx('profit-tag', (r.profit ?? 0) >= 0 ? 'pos' : 'neg')}>{formatMoney(r.profit ?? 0)}</span>
                         </td>
                       </>
@@ -255,10 +264,10 @@ export default function ProfitPage() {
                         <td className="r" colSpan={2}>
                           <span className="t-warn small">Olingan narxi kiritilmagan →</span>
                         </td>
-                        <td className="r">
+                        <td className="r" data-label="Sotilgan narxi">
                           <b>{formatMoney(r.revenue)}</b>
                         </td>
-                        <td className="r">
+                        <td className="r" data-label="Foyda">
                           <span className="muted">—</span>
                         </td>
                       </>
@@ -314,8 +323,7 @@ export default function ProfitPage() {
                         label="O‘chirish"
                         onClick={async () => {
                           if (await confirm({ title: 'Xarajatni o‘chirish', message: `${l.title} — ${formatMoney(l.amount)}`, confirmLabel: 'O‘chirish', danger: true })) {
-                            overheads.remove(l.overheadId!);
-                            toast('Xarajat o‘chirildi');
+                            if (await overheads.remove(l.overheadId!)) toast('Xarajat o‘chirildi');
                           }
                         }}
                       >
@@ -337,60 +345,13 @@ export default function ProfitPage() {
       {adding && (
         <OverheadModal
           onClose={closeAdd}
-          onSave={(o) => {
-            overheads.add(o);
+          onSave={async (o) => {
+            await overheads.add(o);
             toast('Xarajat qo‘shildi');
             closeAdd();
           }}
         />
       )}
     </div>
-  );
-}
-
-function OverheadModal({ onClose, onSave }: { onClose: () => void; onSave: (o: { date: string; category: string; amount: number; note: string }) => void }) {
-  const [category, setCategory] = useState(OVERHEAD_CATEGORIES[0]);
-  const [amount, setAmount] = useState(0);
-  const [date, setDate] = useState(today());
-  const [note, setNote] = useState('');
-  const [touched, setTouched] = useState(false);
-  const err = touched && amount <= 0 ? 'Summani kiriting' : null;
-  return (
-    <Modal
-      title="Umumiy xarajat"
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Bekor qilish
-          </Button>
-          <Button
-            icon={<Plus size={18} />}
-            onClick={() => {
-              setTouched(true);
-              if (amount > 0) onSave({ date, category, amount, note: note.trim() });
-            }}
-          >
-            Qo‘shish
-          </Button>
-        </>
-      }
-    >
-      <div className="field">
-        <label>Turi</label>
-        <div className="preset-chips">
-          {OVERHEAD_CATEGORIES.map((c) => (
-            <button key={c} type="button" className={cx('chip', category === c && 'active')} onClick={() => setCategory(c)}>
-              {c}
-            </button>
-          ))}
-        </div>
-      </div>
-      <div className="form-row">
-        <MoneyField label="Summa" required value={amount} onChange={setAmount} error={err} autoFocus />
-        <DateField label="Sana" value={date} onChange={setDate} max={today()} />
-      </div>
-      <TextField label="Izoh" value={note} onChange={setNote} placeholder="Masalan: noyabr oyi ijarasi" maxLength={80} />
-    </Modal>
   );
 }

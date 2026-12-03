@@ -45,8 +45,13 @@ export function carCost(car: Car | undefined, expenses?: Expense[]): CarCost {
     const purchase = bought || car.purchasePrice;
     return { purchase, extra, total: purchase + extra, known: purchase > 0, loaded: true };
   }
-  const total = car.purchasePrice + car.totalExpenses;
-  return { purchase: car.purchasePrice, extra: car.totalExpenses, total, known: total > 0, loaded: false };
+  // Xarajatlar yuklanmagan: serverdagi v3 maydonlari. `total_expenses` olingan narxni ham o'z ichiga oladi —
+  // `purchasePrice + totalExpenses` ikki marta hisoblardi, shuning uchun tannarx = `costTotal`.
+  // Foyda faqat olingan narxi kiritilganda (server `profit` qoidasi va yuklangan shox bilan bir xil).
+  // Eski versiyadan qolgan offline nusxada `costTotal` bo'lmasligi mumkin — u holda `totalExpenses` (u ham olingan narx bilan).
+  const purchase = car.purchasePrice || 0;
+  const total = Number.isFinite(car.costTotal) ? car.costTotal : car.totalExpenses || 0;
+  return { purchase, extra: Math.max(0, total - purchase), total, known: purchase > 0, loaded: false };
 }
 
 export interface SaleProfit {

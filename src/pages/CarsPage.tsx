@@ -52,9 +52,11 @@ export default function CarsPage() {
           }
           actions={
             <>
-              <Button variant="ghost" icon={<History size={18} />} onClick={() => nav('/legacy')}>
-                Avvalgi mashinalar
-              </Button>
+              {isOwner && (
+                <Button variant="ghost" icon={<History size={18} />} onClick={() => nav('/legacy')}>
+                  Avvalgi mashinalar
+                </Button>
+              )}
               <Button icon={<Plus size={18} />} onClick={() => nav('/cars/new')}>
                 Mashina olish
               </Button>

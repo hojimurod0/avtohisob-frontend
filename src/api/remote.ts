@@ -13,13 +13,18 @@ import {
 } from "./http";
 import {
   mapCar,
+  mapCarPhoto,
   mapCashReport,
   mapExpense,
+  groupExpensesByCar,
   mapNotification,
+  unreadCountOf,
   mapOverhead,
   mapPayment,
+  mapPublicLink,
   mapSale,
   mapSettings,
+  mapStaff,
   mapUser,
 } from "./mappers";
 import type { Repository, Settings } from "./types";
@@ -110,7 +115,13 @@ export function createRemoteRepository(
       if (API_V2) {
         body.seller_name = sellerName;
         body.seller_phone = sellerPhone;
+        // Pasport ixtiyoriy: berilmagan bo'lsa (undefined) serverdagisi o'zgarmaydi.
+        if (car.sellerPassport !== undefined) body.seller_passport = car.sellerPassport.trim();
+        if (car.sellerPinfl !== undefined) body.seller_pinfl = car.sellerPinfl.trim();
       }
+      // Rang/probeg: faqat forma bergan bo'lsa (undefined — yuborilmaydi, eski server 400 bermasin).
+      if (car.color !== undefined) body.color = car.color.trim();
+      if (car.mileage !== undefined) body.mileage = car.mileage;
       const data = car.id
         ? await http.put(`/cars/${enc(car.id)}`, body)
         : await http.post("/cars", body);
@@ -127,6 +138,23 @@ export function createRemoteRepository(
       });
     },
 
+    async updateCarSellerPassport(carId, number, pinfl) {
+      await http.put(`/cars/${enc(carId)}`, {
+        seller_passport: number.trim(),
+        seller_pinfl: pinfl.trim(),
+      });
+    },
+
+    async uploadCarPassportPhoto(carId, side, file) {
+      const form = new FormData();
+      form.append("photo", file);
+      const path =
+        side === "back"
+          ? `/cars/${enc(carId)}/passport-photo-back`
+          : `/cars/${enc(carId)}/passport-photo`;
+      await http.post(path, form);
+    },
+
     async deleteCar(carId) {
       await http.del(`/cars/${enc(carId)}`);
     },
@@ -137,12 +165,31 @@ export function createRemoteRepository(
       );
     },
 
+    async getExpensesForCars(carIds) {
+      const q = carIds.map(enc).join(",");
+      return groupExpensesByCar(carIds, listOf(await http.get(`/expenses?car_ids=${q}`)));
+    },
+
     async addExpense(carId, e) {
       await http.post(`/cars/${enc(carId)}/expenses`, {
         date: e.date,
         title: e.title.trim(),
         amount: e.amount,
       });
+    },
+
+    async getCarPhotos(carId) {
+      return listOf(await http.get(`/cars/${enc(carId)}/photos`)).map(mapCarPhoto);
+    },
+
+    async addCarPhoto(carId, file) {
+      const form = new FormData();
+      form.append("photo", file);
+      return mapCarPhoto(mapOf(await http.post(`/cars/${enc(carId)}/photos`, form)));
+    },
+
+    async deleteCarPhoto(carId, photoId) {
+      await http.del(`/cars/${enc(carId)}/photos/${enc(photoId)}`);
     },
 
     async deleteExpense(expenseId) {
@@ -246,6 +293,8 @@ export function createRemoteRepository(
       const sellerPhone = toApiPhone(d.sellerPhone ?? "");
       if (sellerName) car.seller_name = sellerName;
       if (sellerPhone) car.seller_phone = sellerPhone;
+      if (d.color?.trim()) car.color = d.color.trim();
+      if (d.mileage != null) car.mileage = d.mileage;
       const sale: Record<string, unknown> = {
         buyer_name: d.buyerName.trim(),
         sale_date: d.saleDate,
@@ -302,7 +351,11 @@ export function createRemoteRepository(
       };
       if (p.note.trim()) body.note = p.note.trim();
       const data = mapOf(
-        await http.post(`/sales/${enc(p.saleId)}/payments`, body),
+        await http.post(
+          `/sales/${enc(p.saleId)}/payments`,
+          body,
+          p.idempotencyKey ? { "Idempotency-Key": p.idempotencyKey } : undefined,
+        ),
       );
       const payment = mapOf(data.payment ?? data);
       return { receiptNumber: String(payment.receipt_number ?? "") };
@@ -342,10 +395,52 @@ export function createRemoteRepository(
       return mapSettings(mapOf(await http.put("/settings", body)));
     },
 
+    async getStaff() {
+      return listOf(await http.get("/staff")).map(mapStaff);
+    },
+
+    async createStaff(d) {
+      const body: Record<string, unknown> = {
+        name: d.name.trim(),
+        phone: toApiPhone(d.phone),
+        pin: d.pin,
+      };
+      if (d.position.trim()) body.position = d.position.trim();
+      return mapStaff(mapOf(await http.post("/staff", body)));
+    },
+
+    async updateStaff(staffId, patch) {
+      const body: Record<string, unknown> = {};
+      if (patch.name !== undefined) body.name = patch.name.trim();
+      if (patch.position !== undefined) body.position = patch.position.trim();
+      if (patch.isActive !== undefined) body.is_active = patch.isActive;
+      return mapStaff(mapOf(await http.patch(`/staff/${enc(staffId)}`, body)));
+    },
+
+    async resetStaffPin(staffId, pin) {
+      await http.post(`/staff/${enc(staffId)}/reset-pin`, { pin });
+    },
+
+    async deleteStaff(staffId) {
+      await http.del(`/staff/${enc(staffId)}`);
+    },
+
+    async createPublicLink(saleId) {
+      const link = mapPublicLink(await http.post(`/sales/${enc(saleId)}/public-link`));
+      if (!link) throw new AppError("Server havola qaytarmadi");
+      return link;
+    },
+
+    async deletePublicLink(saleId) {
+      await http.del(`/sales/${enc(saleId)}/public-link`);
+    },
+
     async getNotifications() {
-      return listOf(await http.get("/notifications?page=1&limit=50")).map(
-        mapNotification,
-      );
+      const data = await http.get("/notifications?page=1&limit=50");
+      return {
+        items: listOf(data).map(mapNotification),
+        unreadCount: unreadCountOf(data),
+      };
     },
 
     async markNotificationRead(nid) {

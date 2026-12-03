@@ -1,6 +1,6 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Banknote, CheckCircle2, CreditCard, Landmark, MessageSquare, Send } from 'lucide-react';
-import { errorText } from '../api/http';
+import { errorText, newIdempotencyKey } from '../api/http';
 import type { PaymentMethod, Sale } from '../api/types';
 import { formatDate, today } from '../lib/dates';
 import { formatMoney } from '../lib/format';
@@ -9,7 +9,7 @@ import { accountantPaymentText, paymentReceiptSms } from '../lib/texts';
 import { useApp } from '../store/app';
 import { useUi } from '../store/ui';
 import { ShareModal } from './ShareModal';
-import { Banner, Button, DateField, Field, KV, Modal, MoneyField, Segmented, TextField } from './ui';
+import { Banner, Button, DateField, Field, KV, Modal, MoneyField, Segmented, TextField, useDateErrors } from './ui';
 
 export function ReceivePayment({ sale, summary, onClose }: { sale: Sale; summary: SaleSummary; onClose: () => void }) {
   const { repo, reload, carById, settings } = useApp();
@@ -24,17 +24,21 @@ export function ReceivePayment({ sale, summary, onClose }: { sale: Sale; summary
   const [done, setDone] = useState<{ receipt: string; amount: number; remaining: number } | null>(null);
   const [share, setShare] = useState<'buyer' | 'accountant' | null>(null);
   const car = carById(sale.carId);
+  // Oyna ochiq turganda bir xil kalit: "Server javob bermadi" dan keyin qayta bosilsa server ikkinchi to'lov yozmaydi.
+  const idempotencyKey = useRef(newIdempotencyKey()).current;
 
   const distribution = useMemo(() => previewPaymentDistribution(sale, summary, Math.min(amount, summary.remaining)), [sale, summary, amount]);
   const amountErr = amount <= 0 ? 'To‘lov summasini kiriting' : amount > summary.remaining ? `Summa qarzdan ko‘p. Qoldiq: ${formatMoney(summary.remaining)}` : null;
   const dateErr = date < sale.saleDate ? 'To‘lov sanasi sotuv sanasidan oldin bo‘lmaydi' : date > today() ? 'To‘lov sanasi kelajakda bo‘lishi mumkin emas' : null;
 
+  const dates = useDateErrors();
+
   async function submit() {
-    if (amountErr || dateErr) return setError(amountErr ?? dateErr);
+    if (amountErr || dateErr || dates.first) return setError(amountErr ?? dateErr ?? dates.first);
     setBusy(true);
     setError(null);
     try {
-      const r = await repo.addPayment({ saleId: sale.id, amount, date, method, note });
+      const r = await repo.addPayment({ saleId: sale.id, amount, date, method, note, idempotencyKey });
       await reload();
       setDone({ receipt: r.receiptNumber, amount, remaining: summary.remaining - amount });
       toast('To‘lov qabul qilindi');
@@ -154,7 +158,7 @@ export function ReceivePayment({ sale, summary, onClose }: { sale: Sale; summary
         />
       </Field>
       <div className="form-row">
-        <DateField label="Sana" value={date} onChange={setDate} min={sale.saleDate} max={today()} error={dateErr} />
+        <DateField label="Sana" value={date} onChange={setDate} min={sale.saleDate} max={today()} error={dateErr} onInvalid={dates.report('date')} />
         <TextField label="Izoh" value={note} onChange={setNote} placeholder="Ixtiyoriy" />
       </div>
       {error && <Banner tone="bad">{error}</Banner>}

@@ -1,7 +1,7 @@
 // Server JSON (snake_case) → ilova obyektlari (camelCase).
 import { dateOnly, today } from '../lib/dates';
 import { formatUzPlate } from '../lib/plate';
-import type { AppNotification, AppUser, Car, CashReport, Expense, Payment, PaymentKind, PaymentMethod, Sale, Settings, Overhead } from './types';
+import type { AppNotification, AppUser, Car, CreatedBy, PublicLink, StaffMember, CarPhoto, CashReport, Expense, Payment, PaymentKind, PaymentMethod, Sale, Settings, Overhead } from './types';
 
 type Json = Record<string, unknown>;
 
@@ -11,19 +11,71 @@ const str = (v: unknown): string => (v === null || v === undefined ? '' : String
 const id = (v: unknown): string => str(v);
 const obj = (v: unknown): Json | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Json) : null);
 
-export const mapCar = (j: Json): Car => ({
+/** `created_by: { id, name } | null` (eski yozuvlarda yo'q). */
+export function mapCreatedBy(v: unknown): CreatedBy | null {
+  const o = obj(v);
+  return o && (o.id || o.name) ? { id: id(o.id), name: str(o.name) } : null;
+}
+
+export function mapPublicLink(v: unknown): PublicLink | null {
+  const o = obj(v);
+  return o && o.token ? { token: str(o.token), createdAt: o.created_at ? str(o.created_at) : null } : null;
+}
+
+export const mapStaff = (j: Json): StaffMember => ({
+  id: id(j.id),
+  name: str(j.name),
+  phone: str(j.phone),
+  position: str(j.position),
+  isActive: j.is_active !== false,
+  lastLoginAt: j.last_login_at ? str(j.last_login_at) : null,
+  createdAt: j.created_at ? str(j.created_at) : null,
+});
+
+export const mapCar = (j: Json): Car => {
+  const purchasePrice = num(j.purchase_price);
+  const totalExpenses = num(j.total_expenses);
+  // v3: `cost_total` = olingan narx + xarajatlar (= `total_expenses`). Eski serverda yo'q bo'lsa — `total_expenses`.
+  const costTotal = num(j.cost_total, totalExpenses);
+  return mapCarFields(j, {
+    purchasePrice,
+    totalExpenses,
+    costTotal,
+    expensesTotal: j.expenses_total === undefined || j.expenses_total === null ? Math.max(0, costTotal - purchasePrice) : num(j.expenses_total),
+    profit: numOrNull(j.profit),
+    createdBy: mapCreatedBy(j.created_by),
+    soldBy: mapCreatedBy(obj(j.sale)?.sold_by),
+  });
+};
+
+type CarMoney = Pick<Car, 'purchasePrice' | 'totalExpenses' | 'costTotal' | 'expensesTotal' | 'profit' | 'createdBy' | 'soldBy'>;
+
+const mapCarFields = (j: Json, money: CarMoney): Car => ({
   id: id(j.id),
   model: str(j.model),
   year: numOrNull(j.year),
   plate: formatUzPlate(str(j.plate)),
   status: str(j.status).toLowerCase() === 'sold' ? 'sold' : 'stock',
   price: num(j.price),
-  purchasePrice: num(j.purchase_price),
-  totalExpenses: num(j.total_expenses),
+  ...money,
+  coverPhotoId: j.cover_photo_id ? id(j.cover_photo_id) : null,
   createdAt: dateOnly(j.created_at) ?? today(),
   sellerName: str(j.seller_name),
   sellerPhone: str(j.seller_phone),
+  sellerPassport: str(j.seller_passport),
+  sellerPinfl: str(j.seller_pinfl),
+  sellerPassportPhoto: str(j.seller_passport_photo),
+  sellerPassportPhotoBack: str(j.seller_passport_photo_back),
+  // Eski server bu maydonlarni bermaydi — '' / null.
+  color: str(j.color).trim(),
+  mileage: mileageOrNull(j.mileage),
 });
+
+/** Probeg: butun, manfiy bo'lmagan son; aks holda (yo'q, '', xato) — null. */
+const mileageOrNull = (v: unknown): number | null => {
+  const n = numOrNull(v);
+  return n !== null && n >= 0 ? Math.round(n) : null;
+};
 
 export const mapExpense = (j: Json, fallbackCarId: string): Expense => ({
   id: id(j.id),
@@ -32,6 +84,19 @@ export const mapExpense = (j: Json, fallbackCarId: string): Expense => ({
   title: str(j.title),
   amount: num(j.amount),
 });
+
+/**
+ * `GET /expenses?car_ids=...` javobi → mashina bo'yicha. So'ralgan har mashina kalit sifatida bor (xarajatsizlari — []),
+ * shunda ular "yuklangan" hisoblanadi va qayta so'ralmaydi.
+ */
+export const groupExpensesByCar = (carIds: string[], list: Json[]): Record<string, Expense[]> => {
+  const out: Record<string, Expense[]> = Object.fromEntries(carIds.map((c) => [c, [] as Expense[]]));
+  for (const j of list) {
+    const e = mapExpense(j, '');
+    if (e.carId && out[e.carId]) out[e.carId].push(e);
+  }
+  return out;
+};
 
 export const mapOverhead = (j: Json): Overhead => ({
   id: id(j.id),
@@ -73,6 +138,8 @@ export function mapSale(j: Json): Sale {
     customSchedule: Array.isArray(j.schedule)
       ? (j.schedule as Json[]).map((r) => ({ dueDate: dateOnly(r.due_date) ?? '', amount: num(r.amount) })).filter((r) => r.dueDate)
       : null,
+    createdBy: mapCreatedBy(j.created_by),
+    publicLink: mapPublicLink(j.public_link),
   };
 }
 
@@ -95,6 +162,7 @@ export const mapPayment = (j: Json): Payment => {
     isVoided: j.is_voided === true || j.is_voided === 1 || j.is_voided === 'true',
     voidReason: str(j.void_reason),
     voidedAt: j.voided_at ? str(j.voided_at) : null,
+    createdBy: mapCreatedBy(j.created_by),
   };
 };
 
@@ -104,8 +172,10 @@ export function mapUser(j: Json): AppUser {
     id: id(u.id),
     name: str(u.name),
     phone: str(u.phone),
-    role: str(u.role) === 'manager' ? 'manager' : 'owner',
+    // Eski server "manager" yuborgan bo'lishi mumkin — u ham xodim.
+    role: str(u.role) === 'staff' || str(u.role) === 'manager' ? 'staff' : 'owner',
     dealershipName: str(u.dealership_name ?? obj(u.dealership)?.name),
+    position: str(u.position) || undefined,
   };
 }
 
@@ -133,6 +203,22 @@ export function mapCashReport(j: unknown): CashReport | null {
   };
 }
 
+/**
+ * `GET /notifications` javobidagi `meta.unread_count` (yoki `/notifications/unread-count` dagi `unread_count`):
+ * ro'yxat 50 tadan kesilsa ham dilerning barcha o'qilmaganlari. Eski serverda yo'q — null.
+ */
+export function unreadCountOf(data: unknown): number | null {
+  const d = (data && typeof data === 'object' ? data : {}) as Json;
+  const meta = (d.meta && typeof d.meta === 'object' ? d.meta : {}) as Json;
+  const inner = (d.data && typeof d.data === 'object' && !Array.isArray(d.data) ? d.data : {}) as Json;
+  for (const v of [meta.unread_count, meta.unreadCount, d.unread_count, inner.unread_count]) {
+    if (v === null || v === undefined || v === '') continue;
+    const n = Number(v);
+    if (Number.isFinite(n) && n >= 0) return Math.floor(n);
+  }
+  return null;
+}
+
 export function mapNotification(j: Json): AppNotification {
   const data = obj(j.data) ?? {};
   const sale = j.sale_id ?? data.sale_id;
@@ -146,3 +232,10 @@ export function mapNotification(j: Json): AppNotification {
     createdAt: j.created_at ? str(j.created_at) : j.sent_at ? str(j.sent_at) : null,
   };
 }
+
+export const mapCarPhoto = (j: Json): CarPhoto => ({
+  id: id(j.id),
+  carId: id(j.car_id),
+  url: str(j.url),
+  position: num(j.position),
+});

@@ -4,6 +4,8 @@ import { formatDate } from '../lib/dates';
 import { formatMoney, formatPhone } from '../lib/format';
 import type { PlannedPayment } from '../lib/installment';
 import { plateText } from '../lib/plate';
+import { AlertTriangle } from 'lucide-react';
+import { Banner } from './ui';
 
 /** "Sotuv shartnomasi" hujjat ko'rinishi (sotishdan oldin tekshirish uchun). */
 export function ContractDoc({
@@ -21,6 +23,7 @@ export function ContractDoc({
   monthly,
   last,
   schedule,
+  warning,
 }: {
   dealer: string;
   date: string;
@@ -36,6 +39,8 @@ export function ContractDoc({
   monthly: number;
   last: number;
   schedule: PlannedPayment[];
+  /** To'lov shartlarida xato bo'lsa (masalan, boshlang'ich to'lov narxdan katta) — hisob o'rniga ogohlantirish. */
+  warning?: string | null;
 }) {
   const row = (k: string, v: string) => (
     <div className="doc-row">
@@ -70,14 +75,19 @@ export function ContractDoc({
         {isPlan && (
           <>
             {row('Boshlang‘ich to‘lov', `${formatMoney(downPayment)}`)}
-            {row('Qoldiq qarz', `${formatMoney(Math.max(0, price - downPayment))}`)}
+            {row('Qoldiq qarz', warning ? '—' : `${formatMoney(Math.max(0, price - downPayment))}`)}
             {row('Muddat', months ? `${months} oy` : '—')}
             {row('Har oy', monthly ? `${formatMoney(monthly)}` : '—')}
             {months > 1 && last !== monthly && row('Oxirgi oy', `${formatMoney(last)}`)}
           </>
         )}
+        {warning && (
+          <Banner tone="bad" icon={<AlertTriangle size={16} />}>
+            {warning}
+          </Banner>
+        )}
       </div>
-      {isPlan && schedule.length > 0 && (
+      {isPlan && !warning && schedule.length > 0 && (
         <div className="doc-section">
           <h4>To‘lov jadvali</h4>
           <table className="doc-table">

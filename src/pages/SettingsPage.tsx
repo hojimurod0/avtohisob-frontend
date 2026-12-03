@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowLeft, Building2, KeyRound, LogOut, RotateCcw, Save } from 'lucide-react';
+import { ArrowLeft, Building2, ChevronRight, KeyRound, LogOut, RotateCcw, Save, Users } from 'lucide-react';
 import { APP_VERSION, IS_MOCK } from '../api';
 import { errorText } from '../api/http';
 import { resetMock } from '../api/mock';
@@ -89,7 +89,7 @@ export default function SettingsPage() {
         <div className="grow min0">
           <b className="ellipsis">{user?.name || 'Foydalanuvchi'}</b>
           <span className="muted small">
-            {user?.phone ? formatPhone(user.phone) : ''} · {user?.role === 'manager' ? 'Menejer' : 'Diler egasi'}
+            {user?.phone ? formatPhone(user.phone) : ''} · {isOwner ? 'Diler egasi' : `${user?.position || 'Xodim'}${user?.dealershipName ? ` · ${user.dealershipName}` : ''}`}
           </span>
         </div>
         <Button variant="outline" className="danger-text" icon={<LogOut size={16} />} onClick={() => void doLogout()}>
@@ -97,20 +97,31 @@ export default function SettingsPage() {
         </Button>
       </Card>
 
+      {isOwner && (
+        <Card as="button" className="profile-card link-card" onClick={() => nav('/xodimlar')}>
+          <Users size={22} />
+          <div className="grow min0">
+            <b>Xodimlar</b>
+            <span className="muted small">Menejer va sotuvchilar: qo‘shish, PIN, bloklash</span>
+          </div>
+          <ChevronRight size={18} />
+        </Card>
+      )}
+
       <div className="grid settings-grid">
-        <Card>
-          <h3 className="section-title row gap-s center-y">
-            <Building2 size={18} /> Diler ma’lumotlari
-          </h3>
-          {!isOwner && <Banner tone="muted">Diler ma’lumotlarini faqat egasi o‘zgartira oladi</Banner>}
-          <TextField label="Avtosalon nomi" value={dealer} onChange={setDealer} placeholder="Masalan: Avto Lux" disabled={!isOwner} />
-          <PhoneField label="Hisobchi telefoni" value={accountant} onChange={setAccountant} hint="Sotuv va to‘lov ma’lumoti shu raqamga yuboriladi" />
-          {isOwner && (
+        {/* Salon sozlamalari faqat egasida (xodimga server 403 qaytaradi). */}
+        {isOwner && (
+          <Card>
+            <h3 className="section-title row gap-s center-y">
+              <Building2 size={18} /> Diler ma’lumotlari
+            </h3>
+            <TextField label="Avtosalon nomi" value={dealer} onChange={setDealer} placeholder="Masalan: Avto Lux" />
+            <PhoneField label="Hisobchi telefoni" value={accountant} onChange={setAccountant} hint="Sotuv va to‘lov ma’lumoti shu raqamga yuboriladi" />
             <Button icon={<Save size={16} />} loading={saving} onClick={() => void saveDealer()}>
               Saqlash
             </Button>
-          )}
-        </Card>
+          </Card>
+        )}
 
         <Card>
           <h3 className="section-title row gap-s center-y">

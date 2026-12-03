@@ -39,3 +39,32 @@ export function groupNotifications(items: AppNotification[]): NotificationGroup[
   }
   return result;
 }
+
+/** Ikki ro'yxat ko'rinish jihatidan bir xilmi (so'rov natijasi o'zgarmagan bo'lsa — qayta render qilinmaydi). */
+export function sameNotifications(a: AppNotification[] | null, b: AppNotification[]): boolean {
+  if (!a || a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (x.id !== y.id || x.isRead !== y.isRead || x.title !== y.title || x.body !== y.body || x.createdAt !== y.createdAt) return false;
+  }
+  return true;
+}
+
+export interface DaySection<T> {
+  title: string;
+  items: T[];
+}
+
+/** Guruhlarni kun sarlavhalari bo'yicha bo'ladi; faqat birinchi [limit] ta guruh olinadi ("Yana ko'rsatish"). */
+export function sectionsByDay(groups: NotificationGroup[], dayTitle: (iso: string | null) => string, limit = Infinity): DaySection<NotificationGroup>[] {
+  const out: DaySection<NotificationGroup>[] = [];
+  const n = Math.min(limit, groups.length);
+  for (let i = 0; i < n; i++) {
+    const g = groups[i];
+    const title = dayTitle(g.items[0].createdAt);
+    if (out[out.length - 1]?.title !== title) out.push({ title, items: [] });
+    out[out.length - 1].items.push(g);
+  }
+  return out;
+}

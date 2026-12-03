@@ -11,10 +11,10 @@ import { MonthCarousel, planSlide } from '../components/MonthCarousel';
 import { ReportTabs } from '../components/ReportTabs';
 import { SimpleBars, type BarItem } from '../components/SimpleBars';
 import { Avatar, Button, Card, PageHeader, Pill, ReportPageSkeleton, SearchBox, Segmented, Stat } from '../components/ui';
-import { addMonthKey, formatDate, formatMonthYear, monthKey, monthShort, today } from '../lib/dates';
+import { formatDate, formatMonthYear, monthKey, monthShort, today } from '../lib/dates';
 import { compactMoney, formatMoney, som } from '../lib/format';
 import { effectiveAmount, KIND_LABEL, matchesSale, saleCarTitle } from '../lib/installment';
-import { computeCash, type DueRow } from '../lib/kassa';
+import { computeCash, receivedByMonth as receivedPerMonth, reportWindow, type DueRow } from '../lib/kassa';
 import { isCashLike } from '../lib/legacy';
 import { useApp } from '../store/app';
 
@@ -53,19 +53,15 @@ export default function NasiyaReportPage() {
   const soldThisMonth = plan.filter((s) => monthKey(s.saleDate) === current).length;
 
   // Har oy kassaga amalda tushgan nasiya puli (qaysi oy uchun bo'lishidan qat'i nazar).
-  const receivedByMonth = useMemo(() => {
-    const m = new Map<string, number>();
-    for (const sale of plan) for (const p of paymentsOf(sale.id)) if (!p.isVoided) m.set(monthKey(p.date), (m.get(monthKey(p.date)) ?? 0) + effectiveAmount(p));
-    return m;
-  }, [plan, paymentsOf]);
+  const receivedByMonth = useMemo(() => receivedPerMonth(plan, paymentsOf), [plan, paymentsOf]);
 
-  // Diagramma: o'tgan 3 oy, bu oy va keyingi 5 oy — har oy qancha kelishi kerak, qanchasi to'landi.
-  const chart = useMemo<BarItem[]>(() => {
-    const from = addMonthKey(current, -3);
-    const to = addMonthKey(current, 5);
-    return cash.timeline
-      .filter((m) => m.key >= from && m.key <= to)
-      .map((m) => {
+  // Karusel va diagramma bir xil oylarni ko'rsatadi: bu oydan 5 oy oldin — 6 oy keyin (bor oylar).
+  const months = useMemo(() => reportWindow(cash.timeline, current), [cash, current]);
+
+  // Diagramma: har oy qancha kelishi kerak, qanchasi to'landi.
+  const chart = useMemo<BarItem[]>(
+    () =>
+      months.map((m) => {
         const paid = Math.max(0, m.due - m.left);
         const past = m.key < current;
         return {
@@ -76,8 +72,9 @@ export default function NasiyaReportPage() {
           active: m.key === month,
           title: `${formatMonthYear(m.key)}: kelishi kerak ${formatMoney(m.due)}, to‘landi ${formatMoney(paid)}, qoldi ${formatMoney(m.left)}`,
         };
-      });
-  }, [cash, current, month]);
+      }),
+    [months, current, month],
+  );
 
   const selectMonth = (key: string) => {
     if (key === month) return;
@@ -163,7 +160,11 @@ export default function NasiyaReportPage() {
 
       <div className="split">
         <div className="stack min0">
-          <MonthCarousel months={cash.timeline} active={month} describe={(m) => planSlide(m, receivedByMonth.get(m.key) ?? 0)} onActive={selectMonth} onOpen={openTable} />
+          <MonthCarousel months={months} active={month} describe={(m) => planSlide(m, receivedByMonth.get(m.key))} onActive={selectMonth} onOpen={openTable} />
+          <p className="chart-hint" style={{ marginTop: -4 }}>
+            <b>Reja / Tushdi</b> — muddati shu oyga to‘g‘ri kelgan oylik to‘lovlar va ularning to‘langan qismi. <b>Kassaga jami</b> — shu oyda amalda olingan
+            barcha nasiya puli: boshlang‘ich to‘lovlar va boshqa oylar qarzi uchun berilgan pul ham. Shuning uchun u “Tushdi”dan katta bo‘lishi mumkin.
+          </p>
 
           {/* Tanlangan oyning to'lovlar jadvali — shu yerda */}
           <Card>

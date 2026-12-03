@@ -5,7 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type KeyboardEvent } f
 import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react';
 import { formatMonthYear } from '../lib/dates';
 import { compactMoney } from '../lib/format';
-import type { MonthInfo } from '../lib/kassa';
+import type { MonthInfo, MonthReceived } from '../lib/kassa';
 import { IconButton, Pill } from './ui';
 
 /** Karusel oyi: kalit ("2026-10") va joriy oyga nisbatan o'rni (<0 o'tgan, 0 bu oy, >0 kelgusi). */
@@ -30,8 +30,12 @@ export interface SlideView {
 const tagOf = (kind: number) => (kind === 0 ? 'Bu oy' : kind === -1 ? 'O‘tgan oy' : kind < -1 ? 'O‘tgan oylar' : kind === 1 ? 'Keyingi oy' : 'Kelgusi oylar');
 const pillOf = (kind: number) => (kind === 0 ? 'Bu oy' : kind < 0 ? 'O‘tgan' : kind === 1 ? 'Keyingi' : 'Kelgusi');
 
-/** Nasiya oyi: reja / tushdi / qoldi. */
-export function planSlide(m: MonthInfo, received: number): SlideView {
+/**
+ * Nasiya oyi: reja / tushdi / qoldi.
+ * "Reja" va "Tushdi" — muddati shu oyga to'g'ri kelgan oylik to'lovlar va ularning to'langan qismi.
+ * "Kassaga" — shu oyda amalda olingan barcha nasiya puli (boshlang'ich to'lov va boshqa oylar uchun berilgani ham).
+ */
+export function planSlide(m: MonthInfo, received: MonthReceived = { total: 0, down: 0 }): SlideView {
   const { due, left } = m;
   const paid = Math.max(0, Math.min(due, due - left));
   const note =
@@ -60,7 +64,7 @@ export function planSlide(m: MonthInfo, received: number): SlideView {
       { label: 'Tushdi', value: compactMoney(paid), cls: 't-ok' },
       { label: 'Qoldi', value: due === 0 || left === 0 ? 'Yo‘q' : compactMoney(left), cls: left ? (m.kind < 0 ? 't-bad' : 't-warn') : '' },
     ],
-    note: received > 0 ? `${note} · Kassaga tushdi: ${compactMoney(received)}` : note,
+    note: received.total > 0 ? `${note} · Kassaga jami: ${compactMoney(received.total)}${received.down > 0 ? ` (shundan boshlang‘ich ${compactMoney(received.down)})` : ''}` : note,
     button: 'Shu oy kim to‘lashini ko‘rish ↓',
   };
 }

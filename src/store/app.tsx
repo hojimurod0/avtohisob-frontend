@@ -1,14 +1,18 @@
 // Ilova holati: kirgan foydalanuvchi, mashinalar, sotuvlar, to'lovlar, sozlamalar va hisoblangan ko'rsatkichlar.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createRepository } from '../api';
-import { AppError, errorText } from '../api/http';
-import type { AppUser, Car, CashReport, Expense, Payment, Repository, Sale, Settings } from '../api/types';
+import { AppError, errorText, isRateLimited } from '../api/http';
+import { EXPENSES_BULK_MAX, type AppUser, type Car, type CashReport, type Expense, type Payment, type Repository, type Sale, type Settings } from '../api/types';
 import { carCost, saleProfit, type CarCost, type SaleProfit } from '../lib/costs';
 import { today } from '../lib/dates';
 import { summarizeSale, type SaleSummary } from '../lib/installment';
+import { clearSnapshot, loadSnapshot, saveSnapshot, type Snapshot } from '../lib/offline';
 import { API_V2, forgetSellerLocal, pendingLocalSellers, withLegacyInfo, withSellerInfo } from '../lib/legacy';
 
 type Status = 'checking' | 'guest' | 'ready';
+
+/** Server yoki internet mavjud emas (tarmoq xatosi yoki 5xx): sessiya tugagani emas, nusxa ko'rsatiladi. */
+const isUnreachable = (e: unknown) => e instanceof AppError && (e.status === 0 || e.status >= 500);
 
 /** Shu sessiyada serverga ko'chirishga uringan mashinalar: har biri bir marta, har yangilanishda emas. */
 const sellerSyncTried = new Set<string>();
@@ -17,10 +21,15 @@ interface AppState {
   repo: Repository;
   status: Status;
   user: AppUser | null;
+  /** Salon egasi. Xodimda (`staff`) hisobot, foyda, tannarx, sozlamalar va o'chirish amallari yopiq. */
   isOwner: boolean;
   loading: boolean;
   loadError: string | null;
+  /** Server so'rovlar chegarasiga (429) yetdi: ma'lumot o'zi biroz keyin qayta yuklanadi. */
+  rateLimited: boolean;
   lastLoaded: number | null;
+  /** Internet yo'q: ma'lumot oxirgi saqlangan nusxadan (shu vaqtdagi) ko'rsatilmoqda — faqat o'qish. */
+  offlineAt: number | null;
   cars: Car[];
   sales: Sale[];
   payments: Payment[];
@@ -48,6 +57,9 @@ interface AppState {
 
 const Ctx = createContext<AppState | null>(null);
 
+/** Xodimda `/settings` yopiq: salon nomi profildan, qolganlari standart. */
+const staffSettings = (u: AppUser | null): Settings => ({ dealershipName: u?.dealershipName ?? '', accountantPhone: '', reminderEnabled: true, reminderTime: '09:00' });
+
 export function AppProvider({ children }: { children: ReactNode }) {
   const expiredRef = useRef<() => void>(() => undefined);
   const repo = useMemo(() => createRepository(() => expiredRef.current()), []);
@@ -60,9 +72,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [cashReport, setCashReport] = useState<CashReport | null>(null);
   const [loading, setLoading] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [rateLimited, setRateLimited] = useState(false);
+  const retryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [lastLoaded, setLastLoaded] = useState<number | null>(null);
+  const [offlineAt, setOfflineAt] = useState<number | null>(null);
   const [expenses, setExpenses] = useState<Record<string, Expense[]>>({});
   const inflight = useRef(new Set<string>());
+  /** Server `GET /expenses?car_ids=` ni bilmaydi (eski versiya) — har mashina alohida so'raladi. */
+  const bulkMissing = useRef(false);
   // Bugungi sana: sahifa ochiq turgan holda kun almashsa, "bugun"/"kechikdi" va kassa qayta hisoblanadi.
   const [day, setDay] = useState(today);
   useEffect(() => {
@@ -71,6 +88,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const clear = useCallback(() => {
+    void clearSnapshot();
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    retryTimer.current = null;
+    setRateLimited(false);
+    setOfflineAt(null);
     setUser(null);
     setCars([]);
     setSales([]);
@@ -82,10 +104,43 @@ export function AppProvider({ children }: { children: ReactNode }) {
   }, []);
   expiredRef.current = clear;
 
+  /** Saqlangan nusxani ekranga qo'yadi (internet yo'q paytda). */
+  const applySnapshot = useCallback((snap: Snapshot) => {
+    setUser(snap.user);
+    setCars(snap.cars);
+    setSales(snap.sales);
+    setPayments(snap.payments);
+    setSettings(snap.settings);
+    setCashReport(snap.cashReport);
+    setExpenses(snap.expenses ?? {});
+    setOfflineAt(snap.savedAt);
+    setLastLoaded(snap.savedAt);
+  }, []);
+
+  // Bir vaqtda bir nechta yangilash ketsa (fokus, amal, internet qaytishi), faqat eng oxirgisining javobi qo'llanadi.
+  const reloadSeq = useRef(0);
+  const userRef = useRef(user);
+  userRef.current = user;
   const reload = useCallback(async () => {
+    const seq = ++reloadSeq.current;
+    const stale = () => seq !== reloadSeq.current;
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+    retryTimer.current = null;
     setLoading(true);
     try {
-      const [data, report, st] = await Promise.all([repo.loadAll(), repo.getCashReport(today()), repo.getSettings().catch(() => null)]);
+      // Xodimga kassa hisoboti va sozlamalar yopiq (403) — so'ralmaydi; salon nomi /auth/me dan.
+      const staff = userRef.current?.role === 'staff';
+      const [data, report, st] = await Promise.all([
+        repo.loadAll(),
+        staff ? Promise.resolve(null) : repo.getCashReport(today()),
+        staff ? Promise.resolve(staffSettings(userRef.current)) : repo.getSettings().catch(() => null),
+      ]);
+      if (stale()) return;
+      // Ilova internetsiz ochilgan bo'lsa foydalanuvchi vaqtinchalik (bo'sh) edi — endi serverdan olamiz (rol, diler nomi).
+      if (!userRef.current?.id) {
+        const me = await repo.me().catch(() => null);
+        if (me && !stale()) setUser(me);
+      }
       setCars(data.cars.map(withSellerInfo));
       // V2: shu brauzerda qolgan eski sotuvchi ma'lumotlarini serverga bir marta ko'chiramiz (fonda).
       if (API_V2)
@@ -104,14 +159,33 @@ export function AppProvider({ children }: { children: ReactNode }) {
       setCashReport(report);
       if (st) setSettings(st);
       setLoadError(null);
+      setRateLimited(false);
+      setOfflineAt(null);
       setLastLoaded(Date.now());
     } catch (e) {
-      if (e instanceof AppError && e.status === 401) return;
-      setLoadError(errorText(e));
+      if (stale() || (e instanceof AppError && e.status === 401)) return;
+      const limited = isRateLimited(e);
+      if ((isUnreachable(e) || limited) && !lastLoadedRef.current) {
+        // Internet yo'q (yoki server so'rovlar chegarasida) va hali ma'lumot yuklanmagan: oxirgi nusxani ko'rsatamiz.
+        const snap = await loadSnapshot();
+        if (snap) applySnapshot(snap);
+      }
+      setRateLimited(limited);
+      // 429 — xato emas, "keyinroq": server aytgan vaqtdan keyin o'zimiz qayta yuklaymiz (5 s – 2 daq oralig'ida).
+      if (limited) {
+        const wait = Math.min(Math.max(e.retryAfter || 30, 5), 120);
+        retryTimer.current = setTimeout(() => void reloadRef.current(), wait * 1000);
+      }
+      setLoadError(limited ? `${e.message}. Ma’lumot o‘zi qayta yuklanadi` : errorText(e));
     } finally {
-      setLoading(false);
+      if (!stale()) setLoading(false);
     }
-  }, [repo]);
+  }, [repo, applySnapshot]);
+  const reloadRef = useRef(reload);
+  reloadRef.current = reload;
+  useEffect(() => () => {
+    if (retryTimer.current) clearTimeout(retryTimer.current);
+  }, []);
 
   // Ilova ochilganda: saqlangan sessiyani tekshirish.
   useEffect(() => {
@@ -121,23 +195,54 @@ export function AppProvider({ children }: { children: ReactNode }) {
       .me()
       .then((u) => {
         if (!alive) return;
+        userRef.current = u;
         setUser(u);
         setStatus('ready');
         void reload();
       })
       .catch((e) => {
         if (!alive) return;
-        if (e instanceof AppError && e.status === 0) {
-          // Internet yo'q: sessiya saqlanadi, ma'lumot keyin yuklanadi.
-          setUser({ id: '', name: '', phone: '', role: 'owner', dealershipName: '' });
-          setStatus('ready');
-          setLoadError(errorText(e));
+        if (isUnreachable(e)) {
+          // Internet yoki server yo'q: sessiya saqlanadi; oxirgi nusxa (bo'lsa) ko'rsatiladi, internet kelganda yangilanadi.
+          void loadSnapshot().then((snap) => {
+            if (!alive) return;
+            if (snap) applySnapshot(snap);
+            else setUser({ id: '', name: '', phone: '', role: 'owner', dealershipName: '' });
+            setStatus('ready');
+            setLoadError(errorText(e));
+          });
         } else clear();
       });
     return () => {
       alive = false;
     };
-  }, [status, repo, reload, clear]);
+  }, [status, repo, reload, clear, applySnapshot]);
+
+  const lastLoadedRef = useRef(lastLoaded);
+  lastLoadedRef.current = lastLoaded;
+
+  // Ma'lumot o'zgargach (internet bor paytda) oxirgi nusxani saqlab boramiz — internetsiz ko'rish uchun.
+  useEffect(() => {
+    if (status !== 'ready' || !user || !user.id || offlineAt !== null || !lastLoaded) return;
+    const t = window.setTimeout(() => void saveSnapshot({ savedAt: lastLoaded, user, cars, sales, payments, settings, cashReport, expenses }), 1500);
+    return () => window.clearTimeout(t);
+  }, [status, user, cars, sales, payments, settings, cashReport, expenses, lastLoaded, offlineAt]);
+
+  // Kun almashganda (sahifa ochiq qolgan bo'lsa) bugungi kassa hisobotini qayta olamiz.
+  const firstDay = useRef(day);
+  useEffect(() => {
+    if (status !== 'ready' || day === firstDay.current) return;
+    firstDay.current = day;
+    void reload();
+  }, [status, day, reload]);
+
+  // Internet qaytganda — avtomatik yangilash.
+  useEffect(() => {
+    if (status !== 'ready') return;
+    const onOnline = () => void reload();
+    window.addEventListener('online', onOnline);
+    return () => window.removeEventListener('online', onOnline);
+  }, [status, reload]);
 
   // Oynaga qaytilganda (30 soniyadan keyin) ma'lumotni yangilash — telefonda sotilgan mashina webda ham darhol ko'rinsin.
   useEffect(() => {
@@ -152,6 +257,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const login = useCallback(
     async (phone: string, password: string) => {
       const u = await repo.login(phone, password);
+      userRef.current = u;
       setUser(u);
       setStatus('ready');
       void reload();
@@ -167,9 +273,28 @@ export function AppProvider({ children }: { children: ReactNode }) {
       if (!todo.length) return;
       todo.forEach((id) => inflight.current.add(id));
       try {
+        // Avval bitta so'rovda ko'p mashina (100+ mashinada alohida so'rovlar throttle 429 berardi — audit A6).
+        let rest = todo;
+        if (repo.getExpensesForCars && !bulkMissing.current) {
+          rest = [];
+          for (let i = 0; i < todo.length; i += EXPENSES_BULK_MAX) {
+            const part = todo.slice(i, i + EXPENSES_BULK_MAX);
+            try {
+              const got = await repo.getExpensesForCars(part);
+              setExpenses((prev) => ({ ...prev, ...got }));
+            } catch (e) {
+              // Eski server (yo'l yo'q) — qolganlari bittalab. Boshqa xato — shu bo'lak keyingi safar qayta so'raladi.
+              if (e instanceof AppError && (e.status === 404 || e.status === 405)) {
+                bulkMissing.current = true;
+                rest = todo.slice(i);
+                break;
+              }
+            }
+          }
+        }
         // Bir vaqtda 6 tadan so'rov — server ortiqcha yuklanmasin.
-        for (let i = 0; i < todo.length; i += 6) {
-          const part = todo.slice(i, i + 6);
+        for (let i = 0; i < rest.length; i += 6) {
+          const part = rest.slice(i, i + 6);
           const got = await Promise.all(part.map((id) => repo.getExpenses(id).then((l) => [id, l] as const, () => null)));
           const ok = got.filter((g): g is readonly [string, Expense[]] => g !== null);
           if (ok.length) setExpenses((prev) => ({ ...prev, ...Object.fromEntries(ok) }));
@@ -181,9 +306,15 @@ export function AppProvider({ children }: { children: ReactNode }) {
     [repo],
   );
 
+  // Server/internet javob bermasa ham shu qurilmadan chiqiladi.
   const logout = useCallback(async () => {
-    await repo.logout();
-    clear();
+    try {
+      await repo.logout();
+    } catch {
+      /* lokal sessiya baribir tozalanadi */
+    } finally {
+      clear();
+    }
   }, [repo, clear]);
 
   const derived = useMemo(() => {
@@ -227,10 +358,12 @@ export function AppProvider({ children }: { children: ReactNode }) {
     repo,
     status,
     user,
-    isOwner: user?.role !== 'manager',
+    isOwner: user?.role !== 'staff',
     loading,
     loadError,
+    rateLimited,
     lastLoaded,
+    offlineAt,
     cars,
     sales,
     payments,

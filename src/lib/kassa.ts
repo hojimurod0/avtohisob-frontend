@@ -43,6 +43,37 @@ export interface Cash {
   timeline: MonthInfo[];
 }
 
+/** Hisobot oynasi: bu oydan 5 oy oldin va 6 oy keyin (12 oy). Karusel ham, diagramma ham shu oylarni ko'rsatadi. */
+export const WINDOW_BACK = 5;
+export const WINDOW_AHEAD = 6;
+
+/** Oylar ro'yxatidan karusel va diagramma uchun umumiy oraliqni ajratadi (ikkalasi bir xil oylarni ko'rsatsin). */
+export function reportWindow<T extends { key: string }>(months: T[], current: string): T[] {
+  const from = addMonthKey(current, -WINDOW_BACK);
+  const to = addMonthKey(current, WINDOW_AHEAD);
+  return months.filter((m) => m.key >= from && m.key <= to);
+}
+
+/** Bir oyda kassaga amalda tushgan nasiya puli: jami va shundan boshlang'ich to'lovlar. */
+export interface MonthReceived {
+  total: number;
+  down: number;
+}
+
+/** To'lov sanasi bo'yicha oyma-oy tushum (qaysi oy qarzi uchun berilganidan qat'i nazar). */
+export function receivedByMonth(sales: Sale[], paymentsOf: (id: string) => Payment[]): Map<string, MonthReceived> {
+  const m = new Map<string, MonthReceived>();
+  for (const sale of sales)
+    for (const p of paymentsOf(sale.id)) {
+      if (p.isVoided) continue;
+      const k = monthKey(p.date);
+      const a = effectiveAmount(p);
+      const o = m.get(k) ?? { total: 0, down: 0 };
+      m.set(k, { total: o.total + a, down: o.down + (p.kind === 'down' ? a : 0) });
+    }
+  return m;
+}
+
 type Agg = { amount: number; left: number; clients: number };
 
 export function computeCash(

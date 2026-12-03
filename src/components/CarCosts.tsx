@@ -8,7 +8,7 @@ import { formatDate, today } from '../lib/dates';
 import { cx, formatMoney } from '../lib/format';
 import { useApp } from '../store/app';
 import { useUi } from '../store/ui';
-import { Banner, Button, Card, DateField, IconButton, Modal, MoneyField, Spinner, TextField } from './ui';
+import { Banner, Button, Card, DateField, IconButton, Modal, MoneyField, Spinner, TextField, useDateErrors } from './ui';
 
 /** Olingan narxni almashtirish: eski "olingan narx" yozuvlari o'chiriladi, yangisi qo'shiladi. */
 export async function setPurchasePrice(repo: ReturnType<typeof useApp>['repo'], carId: string, current: Expense[], amount: number, date = today()) {
@@ -36,6 +36,9 @@ export function CarCosts({ car, sale }: { car: Car; sale?: Sale }) {
   const extras = (list ?? []).filter((e) => !isPurchase(e)).sort((a, b) => b.date.localeCompare(a.date));
   const price = sale?.price ?? car.price;
   const profit = cost.known && price > 0 ? price - cost.total : null;
+  // v3: xodim ham olingan narx, tannarx va foydani ko'radi. Xarajatni o'chirish faqat egasiga (server 403) —
+  // olingan narxni almashtirish eski yozuvni o'chiradi, shuning uchun xodim uni faqat hali kiritilmagan bo'lsa qo'yadi.
+  const canEditPurchase = isOwner || (!!list && !list.some(isPurchase));
 
   async function remove(e: Expense) {
     if (!(await confirm({ title: 'Xarajatni o‘chirish', message: `${e.title} — ${formatMoney(e.amount)}`, confirmLabel: 'O‘chirish', danger: true }))) return;
@@ -66,9 +69,11 @@ export function CarCosts({ car, sale }: { car: Car; sale?: Sale }) {
           <span className="muted small">{car.sellerName ? `${car.sellerName}dan` : 'Mashina necha pulga olingani'}</span>
         </div>
         {cost.purchase > 0 ? <b className="amt">{formatMoney(cost.purchase)}</b> : <span className="muted small">Kiritilmagan</span>}
-        <IconButton label="Olingan narxini o‘zgartirish" onClick={() => setEditPurchase(true)}>
-          <Pencil size={16} />
-        </IconButton>
+        {canEditPurchase && (
+          <IconButton label="Olingan narxini o‘zgartirish" onClick={() => setEditPurchase(true)}>
+            <Pencil size={16} />
+          </IconButton>
+        )}
       </div>
 
       {extras.map((e) => (
@@ -112,7 +117,16 @@ export function CarCosts({ car, sale }: { car: Car; sale?: Sale }) {
           )}
           {profit !== null ? (
             <div className={profit < 0 ? 'calc-row total neg' : 'calc-row total'}>
-              <span>{profit < 0 ? 'Zarar' : sale ? 'Foyda' : 'Kutilgan foyda'}</span>
+              <span>
+                {profit < 0 ? 'Zarar' : sale ? 'Foyda' : 'Kutilgan foyda'}
+                <small
+                  className="muted"
+                  style={{ display: 'block', fontWeight: 500 }}
+                  title={isOwner ? 'Ijara, xodimlar oyligi kabi umumiy xarajatlar “Foyda va xarajat” sahifasida ayriladi' : 'Ijara, xodimlar oyligi kabi umumiy xarajatlar hisobga olinmagan'}
+                >
+                  umumiy xarajatlarsiz
+                </small>
+              </span>
               <b>{formatMoney(profit)}</b>
             </div>
           ) : (
@@ -139,7 +153,7 @@ export function CarCosts({ car, sale }: { car: Car; sale?: Sale }) {
           }}
         />
       )}
-      {editPurchase && (
+      {editPurchase && canEditPurchase && (
         <PurchaseModal
           value={cost.purchase}
           onClose={() => setEditPurchase(false)}
@@ -164,10 +178,11 @@ function ExpenseModal({ onClose, onSave }: { onClose: () => void; onSave: (e: { 
   const [error, setError] = useState<string | null>(null);
   const titleErr = touched && !title.trim() ? 'Nima uchun xarajat qilinganini yozing' : null;
   const amountErr = touched && amount <= 0 ? 'Summani kiriting' : null;
+  const dates = useDateErrors();
 
   async function save() {
     setTouched(true);
-    if (!title.trim() || amount <= 0) return;
+    if (!title.trim() || amount <= 0 || dates.first) return;
     setBusy(true);
     setError(null);
     try {
@@ -203,7 +218,7 @@ function ExpenseModal({ onClose, onSave }: { onClose: () => void; onSave: (e: { 
       <TextField label="Xarajat nomi" required value={title} onChange={setTitle} error={titleErr} placeholder="Masalan: Old bamper almashtirildi" maxLength={120} />
       <div className="form-row">
         <MoneyField label="Summa" required value={amount} onChange={setAmount} error={amountErr} />
-        <DateField label="Sana" value={date} onChange={setDate} max={today()} />
+        <DateField label="Sana" value={date} onChange={setDate} max={today()} onInvalid={dates.report('date')} />
       </div>
       {error && <Banner tone="bad">{error}</Banner>}
     </Modal>

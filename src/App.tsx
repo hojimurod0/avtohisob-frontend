@@ -1,4 +1,4 @@
-import { Component, type ReactNode } from 'react';
+import { Component, type ReactElement, type ReactNode } from 'react';
 import { Navigate, Route, Routes } from 'react-router-dom';
 import { Layout } from './components/Layout';
 import { LogoFull } from './components/Logo';
@@ -21,6 +21,7 @@ import LegacyFormPage from './pages/LegacyFormPage';
 import ProfitPage from './pages/ProfitPage';
 import BackupPage from './pages/BackupPage';
 import ReportAllPage from './pages/ReportAllPage';
+import StaffPage from './pages/StaffPage';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
@@ -42,7 +43,9 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
 }
 
 export default function App() {
-  const { status } = useApp();
+  const { status, isOwner } = useApp();
+  // Xodimga yopiq bo'limlar: hisobot, foyda, saqlash, avvalgi mashinalar, xodimlar — mashinalarga qaytariladi.
+  const owner = (el: ReactElement) => (isOwner ? el : <Navigate to="/cars" replace />);
 
   if (status === 'checking')
     return (
@@ -65,8 +68,8 @@ export default function App() {
         <Route element={<Layout />}>
           <Route index element={<Navigate to="/cars" replace />} />
           <Route path="dashboard" element={<Navigate to="/cars" replace />} />
-          <Route path="foyda" element={<ProfitPage />} />
-          <Route path="saqlash" element={<BackupPage />} />
+          <Route path="foyda" element={owner(<ProfitPage />)} />
+          <Route path="saqlash" element={owner(<BackupPage />)} />
           <Route path="cars" element={<CarsPage />} />
           <Route path="cars/new" element={<CarFormPage />} />
           <Route path="cars/:id" element={<CarDetailPage />} />
@@ -75,15 +78,16 @@ export default function App() {
           <Route path="sold/:saleId" element={<SoldPage />} />
           <Route path="clients" element={<ClientsPage />} />
           <Route path="clients/:saleId" element={<ContractPage />} />
-          <Route path="nasiya" element={<NasiyaReportPage />} />
-          <Route path="naqd" element={<IncomePage />} />
-          <Route path="hisobot" element={<ReportAllPage />} />
+          <Route path="nasiya" element={owner(<NasiyaReportPage />)} />
+          <Route path="naqd" element={owner(<IncomePage />)} />
+          <Route path="hisobot" element={owner(<ReportAllPage />)} />
           <Route path="income" element={<Navigate to="/nasiya" replace />} />
-          <Route path="legacy" element={<LegacyPage />} />
-          <Route path="legacy/new" element={<LegacyFormPage />} />
+          <Route path="legacy" element={owner(<LegacyPage />)} />
+          <Route path="legacy/new" element={owner(<LegacyFormPage />)} />
           <Route path="report/*" element={<Navigate to="/nasiya" replace />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="settings" element={<SettingsPage />} />
+          <Route path="xodimlar" element={owner(<StaffPage />)} />
           <Route path="*" element={<Navigate to="/cars" replace />} />
         </Route>
       </Routes>

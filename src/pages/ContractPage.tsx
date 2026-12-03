@@ -1,19 +1,19 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { AlertTriangle, ArrowLeft, Ban, CalendarClock, Car as CarIcon, CheckCircle2, MessageSquare, Phone, Printer, Send, Share2, Undo2, Wallet } from 'lucide-react';
-import { errorText } from '../api/http';
 import type { Payment } from '../api/types';
+import { CancelSaleDialog, VoidDialog } from '../components/ContractDialogs';
 import { PassportCard } from '../components/PassportCard';
+import { PublicLinkCard } from '../components/PublicLinkCard';
 import { ReceivePayment } from '../components/ReceivePayment';
 import { ShareModal } from '../components/ShareModal';
-import { Banner, Button, Card, ContractSkeleton, Empty, IconButton, KV, Modal, PageHeader, Pill, PlateBadge, Progress, TextField } from '../components/ui';
+import { Banner, Button, Card, ContractSkeleton, Empty, IconButton, KV, PageHeader, Pill, PlateBadge, Progress } from '../components/ui';
 import { formatDate, today } from '../lib/dates';
 import { formatMoney, formatPhone } from '../lib/format';
 import { effectiveAmount, initialDownPaid, isPlan, KIND_LABEL, METHOD_LABEL, saleStatusLabel, STATE_LABEL, type ScheduleItem } from '../lib/installment';
-import { accountantSaleText, fullContractText, reminderSms, telHref } from '../lib/texts';
+import { accountantSaleText, fullContractText, publicDebtUrl, reminderSms, telHref } from '../lib/texts';
 import { BRAND } from '../lib/brand';
 import { useApp } from '../store/app';
-import { useUi } from '../store/ui';
 
 type Dialog = 'pay' | 'reminder' | 'contract' | 'accountant' | 'cancel' | { void: Payment } | null;
 
@@ -153,6 +153,7 @@ export default function ContractPage() {
                         {formatDate(p.date)} · {KIND_LABEL[p.kind]}
                         {p.receiptNumber && ` · ${p.receiptNumber}`}
                         {p.note && ` · ${p.note}`}
+                        {p.createdBy?.name && ` · kiritdi: ${p.createdBy.name}`}
                       </span>
                       {p.isVoided && <span className="t-bad small">Bekor qilingan{p.voidReason ? `: ${p.voidReason}` : ''}</span>}
                     </div>
@@ -196,15 +197,18 @@ export default function ContractPage() {
                 </>
               )}
               {sale.note && <KV k="Izoh" v={sale.note} />}
+              {sale.createdBy?.name && <KV k="Sotgan" v={sale.createdBy.name} />}
             </div>
           </Card>
 
           <PassportCard sale={sale} />
 
+          {plan && <PublicLinkCard sale={sale} dealership={dealer === BRAND ? '' : dealer} />}
+
           <Card className="action-list">
             {!s.isClosed && plan && (
               <button type="button" onClick={() => setDialog('reminder')}>
-                <MessageSquare size={18} /> SMS eslatma yuborish
+                <MessageSquare size={18} /> Eslatma yuborish
               </button>
             )}
             <button type="button" onClick={() => setDialog('contract')}>
@@ -231,7 +235,15 @@ export default function ContractPage() {
       </div>
 
       {dialog === 'pay' && <ReceivePayment sale={sale} summary={s} onClose={() => setDialog(null)} />}
-      {dialog === 'reminder' && <ShareModal title="SMS eslatma" text={reminderSms(sale, s, car)} phone={sale.buyerPhone} phoneLabel="Mijoz" onClose={() => setDialog(null)} />}
+      {dialog === 'reminder' && (
+        <ShareModal
+          title="Eslatma yuborish"
+          text={reminderSms(sale, s, car, { dealership: dealer === BRAND ? '' : dealer, link: sale.publicLink ? publicDebtUrl(sale.publicLink.token) : null })}
+          phone={sale.buyerPhone}
+          phoneLabel="Mijoz"
+          onClose={() => setDialog(null)}
+        />
+      )}
       {dialog === 'contract' && <ShareModal title="Shartnomani ulashish" text={fullContractText(sale, s, car)} phone={sale.buyerPhone} phoneLabel="Mijoz" onClose={() => setDialog(null)} />}
       {dialog === 'accountant' && <ShareModal title="Hisobchiga yuborish" text={accountantSaleText(sale, s, dealer, car)} phone={settings?.accountantPhone} phoneLabel="Hisobchi" onClose={() => setDialog(null)} />}
       {dialog === 'cancel' && <CancelSaleDialog saleId={sale.id} buyer={sale.buyerName} onClose={() => setDialog(null)} />}
@@ -255,96 +267,5 @@ function ScheduleRow({ item, current }: { item: ScheduleItem; current: boolean }
         <Pill tone={tone}>{STATE_LABEL[item.state]}</Pill>
       </div>
     </div>
-  );
-}
-
-function VoidDialog({ payment, onClose }: { payment: Payment; onClose: () => void }) {
-  const { repo, reload } = useApp();
-  const { toast } = useUi();
-  const [reason, setReason] = useState('Xato kiritildi');
-  const [busy, setBusy] = useState(false);
-  const submit = async () => {
-    if (reason.trim().length < 3) return toast('Sababini yozing (kamida 3 ta belgi)', true);
-    setBusy(true);
-    try {
-      await repo.voidPayment(payment.id, reason.trim());
-      await reload();
-      toast('To‘lov bekor qilindi');
-      onClose();
-    } catch (e) {
-      toast(errorText(e), true);
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal
-      title="To‘lovni bekor qilish"
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Yo‘q
-          </Button>
-          <Button variant="danger" loading={busy} onClick={() => void submit()}>
-            Bekor qilish
-          </Button>
-        </>
-      }
-    >
-      <p>
-        <b>{formatMoney(payment.amount)}</b> ({formatDate(payment.date)}) to‘lovi bekor qilinadi. Kassa tarixida “bekor qilingan” bo‘lib qoladi.
-      </p>
-      <div className="chips">
-        {['Xato kiritildi', 'Ikki marta yozildi', 'Summa noto‘g‘ri'].map((r) => (
-          <button type="button" key={r} className={`chip${reason === r ? ' active' : ''}`} onClick={() => setReason(r)}>
-            {r}
-          </button>
-        ))}
-      </div>
-      <TextField label="Sababi" required value={reason} onChange={setReason} placeholder="Masalan: xato kiritildi" />
-    </Modal>
-  );
-}
-
-function CancelSaleDialog({ saleId, buyer, onClose }: { saleId: string; buyer: string; onClose: () => void }) {
-  const { repo, reload } = useApp();
-  const { toast } = useUi();
-  const nav = useNavigate();
-  const [reason, setReason] = useState('');
-  const [busy, setBusy] = useState(false);
-  const submit = async () => {
-    if (reason.trim().length < 3) return toast('Sababini yozing (kamida 3 ta belgi)', true);
-    setBusy(true);
-    try {
-      await repo.cancelSale(saleId, reason.trim());
-      await reload();
-      toast('Sotuv bekor qilindi, mashina omborga qaytdi');
-      nav('/clients', { replace: true });
-    } catch (e) {
-      toast(errorText(e), true);
-      setBusy(false);
-    }
-  };
-  return (
-    <Modal
-      title="Sotuvni bekor qilish"
-      onClose={onClose}
-      footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Yo‘q
-          </Button>
-          <Button variant="danger" loading={busy} onClick={() => void submit()}>
-            Sotuvni bekor qilish
-          </Button>
-        </>
-      }
-    >
-      <Banner tone="bad" icon={<AlertTriangle size={18} />}>
-        {buyer} bilan shartnoma bekor qilinadi, barcha to‘lovlar bekor qilingan deb belgilanadi va mashina omborga qaytadi.
-      </Banner>
-      <TextField label="Sababi" required value={reason} onChange={setReason} placeholder="Masalan: mijoz qaytardi" />
-    </Modal>
   );
 }

@@ -1,7 +1,7 @@
 import { BRAND } from './brand';
 // SMS / hisobchi / shartnoma matnlari (mobil ilovadagi sms_service.dart va insights.dart kabi).
 import type { Car, Payment, Sale } from '../api/types';
-import { formatDate, formatDateShort } from './dates';
+import { formatDate, formatDateShort, today } from './dates';
 import { firstName, formatMoney, formatPhone, phoneDigits } from './format';
 import { isPlan, METHOD_LABEL, type SaleSummary } from './installment';
 import { plateText } from './plate';
@@ -28,14 +28,34 @@ export function saleConfirmationSms(sale: Sale, s: SaleSummary, car?: Car | null
     .join('\n');
 }
 
-export function reminderSms(sale: Sale, s: SaleSummary, car?: Car | null): string {
+/**
+ * Qarzdorga eslatma (qo'lda yuboriladi: SMS / Telegram / nusxa): salon, mijoz, keyingi to'lov, kechikish, umumiy qoldiq
+ * va mijozga ochiq qarz havolasi (bo'lsa).
+ */
+export function reminderSms(sale: Sale, s: SaleSummary, car?: Car | null, opts: { dealership?: string; link?: string | null; today?: string } = {}): string {
   const name = firstName(sale.buyerName);
-  if (s.isOverdue) {
-    return `Hurmatli ${name}! “${carLine(sale, car)}” bo‘yicha ${formatMoney(s.overdueAmount)} to‘lovingiz ${s.overdueDays} kun kechikmoqda. Iltimos, zudlik bilan to‘lovni amalga oshiring yoki biz bilan bog‘laning.`;
-  }
-  const n = s.next;
-  if (!n) return '';
-  return `Hurmatli ${name}! “${carLine(sale, car)}” avtomobili bo‘yicha ${formatDateShort(n.dueDate)} kuniga qadar ${formatMoney(n.left)} navbatdagi to‘lov muddati. O‘z vaqtida to‘lashingizni so‘raymiz.`;
+  const day = opts.today ?? today();
+  // Kechikkan bo'lsa "keyingi" — muddati hali kelmagan birinchi to'lov.
+  const next = s.isOverdue ? s.schedule.find((i) => i.left > 0 && i.dueDate >= day) ?? null : s.next;
+  return [
+    `Hurmatli ${name}!`,
+    `${opts.dealership ? `${opts.dealership}: ` : ''}“${carLine(sale, car)}” bo‘yicha to‘lov eslatmasi.`,
+    s.isOverdue ? `To‘lov ${s.overdueDays} kun kechikdi: ${formatMoney(s.overdueAmount)}. Iltimos, zudlik bilan to‘lang.` : '',
+    next ? `Keyingi to‘lov: ${formatDateShort(next.dueDate)} — ${formatMoney(next.left)}.` : '',
+    `Umumiy qoldiq: ${formatMoney(s.remaining)}.`,
+    opts.link ? `To‘lov jadvali: ${opts.link}` : '',
+    'Savollar bo‘lsa, biz bilan bog‘laning.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+}
+
+/** Mijozga ochiq qarz havolasi: `<sayt>/q/<token>`. */
+export const publicDebtUrl = (token: string, origin = typeof window !== 'undefined' ? window.location.origin : '') => `${origin}/q/${encodeURIComponent(token)}`;
+
+/** Havolani yuborish matni. */
+export function publicLinkText(sale: Sale, url: string, dealership?: string): string {
+  return `Hurmatli ${firstName(sale.buyerName)}! ${dealership ? `${dealership}: ` : ''}to‘lov jadvalingiz va qoldiq qarzingizni shu havolada ko‘rishingiz mumkin:\n${url}`;
 }
 
 export function paymentReceiptSms(sale: Sale, amount: number, receipt: string, remainingAfter: number, car?: Car | null): string {

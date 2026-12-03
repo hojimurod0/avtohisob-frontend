@@ -107,7 +107,7 @@ export default function ReportAllPage() {
 
       <div className="hero-cash card">
         <div>
-          <span className="hero-label">Jami tushgan pul (naqd + nasiya)</span>
+          <span className="hero-label">Jami tushgan pul</span>
           <strong className="hero-value">{formatMoney(totals.all)}</strong>
           <span className="hero-sub">
             Naqd {formatMoney(totals.allCash)} · Nasiya {formatMoney(totals.allPlan)}

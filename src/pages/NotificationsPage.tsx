@@ -1,11 +1,11 @@
-import { useEffect, useState } from 'react';
+import { memo, useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, Bell, BellOff, BellRing, CalendarClock, CheckCheck, CheckCircle2, ChevronRight, HandCoins, RefreshCw, Tag, Undo2, User, Volume2 } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Bell, BellOff, BellRing, CalendarClock, CheckCheck, CheckCircle2, ChevronRight, HandCoins, RefreshCw, ShieldAlert, Tag, Undo2, User, Volume2 } from 'lucide-react';
 import { errorText } from '../api/http';
 import type { AppNotification } from '../api/types';
 import { Banner, Button, Card, Empty, IconButton, Modal, NotificationListSkeleton, PageHeader, Segmented } from '../components/ui';
 import { daysBetween, formatDate, formatDateTime, today } from '../lib/dates';
-import { groupNotifications, type NotificationGroup } from '../lib/notifyGroups';
+import { groupNotifications, sectionsByDay, type NotificationGroup } from '../lib/notifyGroups';
 import { desktopPermission, desktopSupported, playChime, requestDesktopPermission } from '../lib/notify';
 import { useApp } from '../store/app';
 import { useNotifications } from '../store/notifications';
@@ -13,6 +13,8 @@ import { useUi } from '../store/ui';
 
 function kindOf(type: string) {
   const t = type.toLowerCase();
+  // PIN ko'p marta xato terilib raqam bloklandi (S-1): egasiga xavfsizlik ogohlantirishi.
+  if (t === 'login_locked') return { icon: <ShieldAlert size={18} />, tone: 'bad' };
   if (t.includes('overdue')) return { icon: <AlertTriangle size={18} />, tone: 'bad' };
   if (t.includes('void')) return { icon: <Undo2 size={18} />, tone: 'bad' };
   if (t.includes('due') || t.includes('promise')) return { icon: <CalendarClock size={18} />, tone: 'warn' };
@@ -31,25 +33,46 @@ function dayTitle(iso: string | null): string {
   return diff === 0 ? 'Bugun' : diff === 1 ? 'Kecha' : formatDate(ds);
 }
 
+/** Birinchi ochilishda va har "Yana ko'rsatish" bosilganda qo'shiladigan kartalar soni. */
+const PAGE_SIZE = 20;
+
 export default function NotificationsPage() {
   const { overdueSales, dueTodaySales, saleById } = useApp();
-  const { items, unread, error, loading, refresh, markRead, markAllRead, openTarget, prefs } = useNotifications();
+  const { items, unread, error, loading, refresh, refreshIfStale, markRead, markAllRead, openTarget, prefs } = useNotifications();
   const nav = useNavigate();
-  const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const [filter, setFilterState] = useState<'all' | 'unread'>('all');
+  const [limit, setLimit] = useState(PAGE_SIZE);
   const [openGroup, setOpenGroup] = useState<NotificationGroup | null>(null);
+  const setFilter = (f: 'all' | 'unread') => {
+    setFilterState(f);
+    setLimit(PAGE_SIZE);
+  };
 
+  // Fon tekshiruvi (har daqiqa) allaqachon ishlaydi: sahifa ochilganda faqat ma'lumot 30 soniyadan eski bo'lsa so'raladi.
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void refreshIfStale(30_000);
+  }, [refreshIfStale]);
 
-  const list = (items ?? []).filter((n) => filter === 'all' || !n.isRead);
+  // Guruhlash faqat ro'yxat yoki filtr o'zgarganda (modal ochilishi, menyu va h.k. qayta hisoblatmaydi).
+  const allGroups = useMemo(() => groupNotifications((items ?? []).filter((n) => filter === 'all' || !n.isRead)), [items, filter]);
   // Kunlar bo'yicha; bir mijozning shu kundagi to'lovlari — bitta kartada.
-  const groups: { title: string; items: NotificationGroup[] }[] = [];
-  for (const g of groupNotifications(list)) {
-    const title = dayTitle(g.items[0].createdAt);
-    if (groups[groups.length - 1]?.title !== title) groups.push({ title, items: [] });
-    groups[groups.length - 1].items.push(g);
-  }
+  const groups = useMemo(() => sectionsByDay(allGroups, dayTitle, limit), [allGroups, limit]);
+  const hidden = Math.max(0, allGroups.length - limit);
+
+  const openSingle = useCallback(
+    (n: AppNotification) => {
+      markRead(n);
+      openTarget(n);
+    },
+    [markRead, openTarget],
+  );
+  const openMany = useCallback(
+    (group: NotificationGroup) => {
+      group.items.forEach(markRead);
+      setOpenGroup(group);
+    },
+    [markRead],
+  );
 
   return (
     <div className="page">
@@ -110,71 +133,32 @@ export default function NotificationsPage() {
 
           {items === null ? (
             <NotificationListSkeleton count={5} />
-          ) : list.length === 0 ? (
+          ) : allGroups.length === 0 ? (
             <Empty
               icon={<BellOff size={32} />}
               title={error ?? (filter === 'unread' ? 'O‘qilmagan xabar yo‘q' : 'Bildirishnoma yo‘q')}
               message={error ? 'Qayta urinib ko‘ring' : 'To‘lov eslatmalari, yangi sotuv va to‘lovlar haqida xabarlar shu yerda chiqadi'}
             />
           ) : (
-            groups.map((g) => (
-              <section key={g.title} className="stack-s">
-                <h4 className="group-title">{g.title}</h4>
-                {g.items.map((group) => {
-                  const n = group.items[0];
-                  if (group.items.length > 1) {
-                    const buyer = n.saleId ? saleById(n.saleId)?.buyerName : undefined;
-                    const hasUnread = group.items.some((x) => !x.isRead);
-                    return (
-                      <button
-                        type="button"
-                        key={`g-${n.id}`}
-                        className={`card clickable notif${hasUnread ? ' unread' : ''}`}
-                        onClick={() => {
-                          group.items.forEach(markRead);
-                          setOpenGroup(group);
-                        }}
-                      >
-                        <span className="list-icon ok notif-count-wrap">
-                          <HandCoins size={18} />
-                          <span className="notif-count">{group.items.length}</span>
-                        </span>
-                        <div className="grow min0 left">
-                          <b>
-                            {buyer ?? 'Mijoz'}: {group.items.length} ta to‘lov
-                          </b>
-                          <span className="small pre">{n.body || n.title}</span>
-                          <span className="small t-accent row gap-xs center-y">
-                            Ketma-ketligini ko‘rish <ChevronRight size={14} />
-                          </span>
-                        </div>
-                        {hasUnread && <span className="dot" aria-label="O‘qilmagan" />}
-                      </button>
-                    );
-                  }
-                  const k = kindOf(n.type);
-                  return (
-                    <button
-                      type="button"
-                      key={n.id}
-                      className={`card clickable notif${n.isRead ? '' : ' unread'}`}
-                      onClick={() => {
-                        markRead(n);
-                        openTarget(n);
-                      }}
-                    >
-                      <span className={`list-icon ${k.tone}`}>{k.icon}</span>
-                      <div className="grow min0 left">
-                        <b>{n.title}</b>
-                        {n.body && <span className="small pre">{n.body}</span>}
-                        {n.createdAt && <span className="muted small">{formatDateTime(n.createdAt)}</span>}
-                      </div>
-                      {!n.isRead && <span className="dot" aria-label="O‘qilmagan" />}
-                    </button>
-                  );
-                })}
-              </section>
-            ))
+            <>
+              {groups.map((g) => (
+                <section key={g.title} className="stack-s">
+                  <h4 className="group-title">{g.title}</h4>
+                  {g.items.map((group) =>
+                    group.items.length > 1 ? (
+                      <GroupRow key={`g-${group.items[0].id}`} group={group} buyer={group.items[0].saleId ? saleById(group.items[0].saleId)?.buyerName : undefined} onOpen={openMany} />
+                    ) : (
+                      <NotificationRow key={group.items[0].id} n={group.items[0]} onOpen={openSingle} />
+                    ),
+                  )}
+                </section>
+              ))}
+              {hidden > 0 && (
+                <Button variant="soft" block onClick={() => setLimit((l) => l + PAGE_SIZE)}>
+                  Yana ko‘rsatish ({hidden} ta qoldi)
+                </Button>
+              )}
+            </>
           )}
         </div>
 
@@ -198,6 +182,46 @@ export default function NotificationsPage() {
     </div>
   );
 }
+
+/** Bitta xabar kartasi. `memo` — filtr/modal o'zgarganda o'zgarmagan kartalar qayta chizilmaydi. */
+const NotificationRow = memo(function NotificationRow({ n, onOpen }: { n: AppNotification; onOpen: (n: AppNotification) => void }) {
+  const k = kindOf(n.type);
+  return (
+    <button type="button" className={`card clickable notif${n.isRead ? '' : ' unread'}`} onClick={() => onOpen(n)}>
+      <span className={`list-icon ${k.tone}`}>{k.icon}</span>
+      <div className="grow min0 left">
+        <b>{n.title}</b>
+        {n.body && <span className="small pre">{n.body}</span>}
+        {n.createdAt && <span className="muted small">{formatDateTime(n.createdAt)}</span>}
+      </div>
+      {!n.isRead && <span className="dot" aria-label="O‘qilmagan" />}
+    </button>
+  );
+});
+
+/** Bir mijozning bir kundagi bir nechta to'lovi — bitta karta. */
+const GroupRow = memo(function GroupRow({ group, buyer, onOpen }: { group: NotificationGroup; buyer?: string; onOpen: (g: NotificationGroup) => void }) {
+  const n = group.items[0];
+  const hasUnread = group.items.some((x) => !x.isRead);
+  return (
+    <button type="button" className={`card clickable notif${hasUnread ? ' unread' : ''}`} onClick={() => onOpen(group)}>
+      <span className="list-icon ok notif-count-wrap">
+        <HandCoins size={18} />
+        <span className="notif-count">{group.items.length}</span>
+      </span>
+      <div className="grow min0 left">
+        <b>
+          {buyer ?? 'Mijoz'}: {group.items.length} ta to‘lov
+        </b>
+        <span className="small pre">{n.body || n.title}</span>
+        <span className="small t-accent row gap-xs center-y">
+          Ketma-ketligini ko‘rish <ChevronRight size={14} />
+        </span>
+      </div>
+      {hasUnread && <span className="dot" aria-label="O‘qilmagan" />}
+    </button>
+  );
+});
 
 /** Bir mijozning ketma-ket to'lovlari (eskisidan yangisiga) va pastda "Mijoz kartasi". */
 function PaymentSequence({ group, buyer, onClose, onOpenClient }: { group: NotificationGroup; buyer?: string; onClose: () => void; onOpenClient: () => void }) {

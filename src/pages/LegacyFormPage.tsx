@@ -5,10 +5,11 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, Info, Save, Shuffle } from 'lucide-react';
 import { errorText } from '../api/http';
 import type { DateStr } from '../api/types';
-import { Banner, Button, DateField, IconButton, MoneyField, NumberField, PageHeader, PhoneField, PlateField, TextField } from '../components/ui';
+import { Banner, Button, DateField, IconButton, MoneyField, NumberField, PageHeader, PhoneField, PlateField, TextField, useDateErrors } from '../components/ui';
 import { addMonths, formatDate, formatMonthYear, monthKey, today } from '../lib/dates';
 import { formatMoney, isValidPhone, phoneDigits } from '../lib/format';
 import { splitEvenly } from '../lib/legacy';
+import { COLOR_MAX, MILEAGE_DIGITS, mileageInput, parseMileage, validateColor, validateMileage } from '../lib/carExtras';
 import { isSpecialPlate, normalizePlate, plateForApi, validateUzPlate } from '../lib/plate';
 import { useApp } from '../store/app';
 import { useUi } from '../store/ui';
@@ -32,6 +33,8 @@ export default function LegacyFormPage() {
   const [plate, setPlate] = useState('');
   const [model, setModel] = useState('');
   const [year, setYear] = useState(0);
+  const [color, setColor] = useState('');
+  const [mileage, setMileage] = useState('');
   const [sellerName, setSellerName] = useState('');
   const [sellerPhone, setSellerPhone] = useState('');
   const [saleDate, setSaleDate] = useState<DateStr>(t);
@@ -60,8 +63,10 @@ export default function LegacyFormPage() {
   const scheduleSum = rows.reduce((a, r) => a + r.amount, 0);
   const paidSum = rows.reduce((a, r) => a + (r.paid ? r.amount : 0), 0);
 
+  // Sana maydonida noto'g'ri sana yozilgan bo'lsa (31.02.2026), eski sana bilan saqlanib ketmasin.
+  const dates = useDateErrors();
   const errors = useMemo(() => {
-    const e: Record<string, string> = {};
+    const e: Record<string, string> = { ...dates.errors };
     const letters = (buyerName.match(/\p{L}/gu) ?? []).length;
     if (!buyerName.trim()) e.buyer = 'Oluvchi ismini kiriting';
     else if (letters < 3) e.buyer = 'Ismni to‘liq kiriting (kamida 3 ta harf)';
@@ -73,8 +78,12 @@ export default function LegacyFormPage() {
     if (!model.trim() || model.trim().length < 2) e.model = 'Mashina rusumini kiriting';
     if (!year) e.year = 'Mashina yilini kiriting';
     else if (year < 1980 || year > MAX_YEAR) e.year = `Yil 1980 dan ${MAX_YEAR} gacha`;
+    const ce = validateColor(color);
+    if (ce) e.color = ce;
+    const me = validateMileage(mileage);
+    if (me) e.mileage = me;
     if (phoneDigits(sellerPhone) && !isValidPhone(sellerPhone)) e.sellerPhone = 'Telefon raqamini to‘liq kiriting';
-    else if (saleDate > t) e.saleDate = 'Sana kelajakda bo‘lishi mumkin emas';
+    if (saleDate > t) e.saleDate = 'Sana kelajakda bo‘lishi mumkin emas';
     if (price <= 0) e.price = 'Kelishilgan summani kiriting';
     if (down < 0 || down > price) e.down = 'Boshlang‘ich to‘lov kelishilgan summadan oshmasin';
     if (remainder > 0) {
@@ -85,7 +94,7 @@ export default function LegacyFormPage() {
       else if (isPlan && scheduleSum !== remainder) e.schedule = `Oylar yig‘indisi qoldiqqa teng bo‘lishi kerak: farq ${formatMoney(scheduleSum - remainder)}`;
     }
     return e;
-  }, [buyerName, phone, plate, cars, model, year, sellerPhone, saleDate, t, price, down, remainder, months, firstDue, rows, isPlan, scheduleSum]);
+  }, [dates.errors, buyerName, phone, plate, cars, model, year, color, mileage, sellerPhone, saleDate, t, price, down, remainder, months, firstDue, rows, isPlan, scheduleSum]);
 
   const err = (k: string) => (touched ? errors[k] : undefined);
   const setRow = (i: number, patch: Partial<Row>) => setRows((rs) => rs.map((r, k) => (k === i ? { ...r, ...patch } : r)));
@@ -108,6 +117,8 @@ export default function LegacyFormPage() {
         plate,
         model,
         year,
+        color: color.trim(),
+        mileage: parseMileage(mileage),
         sellerName,
         sellerPhone,
         saleDate,
@@ -157,6 +168,10 @@ export default function LegacyFormPage() {
             <NumberField label="Yili" required value={year} onChange={setYear} max={MAX_YEAR} error={err('year')} placeholder="2020" />
           </div>
           <div className="form-row">
+            <TextField label="Rangi" value={color} onChange={setColor} error={err('color')} placeholder="Masalan: Oq" maxLength={COLOR_MAX} />
+            <TextField label="Probegi (km)" value={mileage} onChange={(v) => setMileage(mileageInput(v))} error={err('mileage')} placeholder="Masalan: 45000" inputMode="numeric" maxLength={MILEAGE_DIGITS} />
+          </div>
+          <div className="form-row">
             <TextField label="Kimdan olingan (ism)" value={sellerName} onChange={setSellerName} placeholder="Masalan: Azizbek" maxLength={60} />
             <PhoneField label="Uning telefon raqami" value={sellerPhone} onChange={setSellerPhone} error={err('sellerPhone')} />
           </div>
@@ -165,7 +180,7 @@ export default function LegacyFormPage() {
         <div className="card form-card">
           <h3 className="section-title">3. Shartnoma</h3>
           <div className="form-row">
-            <DateField label="Sotilgan sana" required value={saleDate} onChange={setSaleDate} max={t} error={err('saleDate')} />
+            <DateField label="Sotilgan sana" required value={saleDate} onChange={setSaleDate} max={t} error={err('saleDate')} onInvalid={dates.report('saleDate')} />
             <MoneyField label="Kelishilgan summa (jami)" required value={price} onChange={setPrice} error={err('price')} placeholder="Masalan: 8 000" />
           </div>
           <div className="form-row">
@@ -181,7 +196,7 @@ export default function LegacyFormPage() {
           {remainder > 0 && (
             <div className="form-row">
               <NumberField label="Muddat (necha oy)" required value={months} onChange={setMonths} max={MAX_MONTHS} error={err('months')} placeholder="Masalan: 10" />
-              <DateField label="Birinchi oylik to‘lov sanasi" required value={firstDue} onChange={setFirstDue} min={saleDate} error={err('firstDue')} />
+              <DateField label="Birinchi oylik to‘lov sanasi" required value={firstDue} onChange={setFirstDue} min={saleDate} error={err('firstDue')} onInvalid={dates.report('firstDue')} />
             </div>
           )}
         </div>

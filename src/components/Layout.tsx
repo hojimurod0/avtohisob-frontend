@@ -1,25 +1,15 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, BellRing, Car, ChevronRight, Database, Handshake, History, Maximize2, Minimize2, Moon, RefreshCw, Sun, TrendingUp, Users, Wallet, WifiOff } from 'lucide-react';
+import { Bell, BellRing, ChevronRight, Maximize2, Minimize2, Moon, RefreshCw, Sun, WifiOff } from 'lucide-react';
+import { NAV, SIDE_NAV } from './navItems';
 import { BRAND } from '../lib/brand';
-import { LogoFull } from './Logo';
+import { LogoFull, LogoMonogram } from './Logo';
 import { useApp } from '../store/app';
 import { useNotifications } from '../store/notifications';
 import { useUi } from '../store/ui';
 import { cx } from '../lib/format';
+import { formatDateTime } from '../lib/dates';
 import { Button, IconButton, Spinner } from './ui';
-
-// Pastki menyu (telefon) — 5 ta tugma; `short` — pastki menyudagi qisqa nom.
-// Hisobot ikkiga bo'lingan: Nasiya va Naqd. "Avvalgi mashinalar" yon menyuda va Mashinalar sahifasida.
-const NAV = [
-  { to: '/cars', label: 'Mashinalar', short: 'Mashinalar', icon: Car },
-  { to: '/sell', label: 'Sotish', short: 'Sotish', icon: Handshake },
-  { to: '/clients', label: 'Mijozlar', short: 'Mijozlar', icon: Users },
-  { to: '/hisobot', label: 'Hisobot (naqd, nasiya)', short: 'Hisobot', icon: Wallet },
-  { to: '/foyda', label: 'Foyda va xarajat', short: 'Foyda', icon: TrendingUp },
-] as const;
-
-const SIDE_NAV = [...NAV, { to: '/legacy', label: 'Avvalgi mashinalar', short: 'Avvalgi', icon: History }, { to: '/saqlash', label: 'Ma‘lumotlarni saqlash', short: 'Saqlash', icon: Database }] as const;
 
 /** To'liq ekran rejimi (brauzer qo'llasa). Esc bilan chiqilsa ham holat yangilanadi. */
 function useFullscreen() {
@@ -38,7 +28,9 @@ function useFullscreen() {
 }
 
 export function Layout() {
-  const { overdueSales, user, loadError, loading, reload } = useApp();
+  const { overdueSales, user, loadError, loading, reload, offlineAt, isOwner, rateLimited } = useApp();
+  const sideNav = SIDE_NAV.filter((n) => isOwner || !n.owner);
+  const bottomNav = NAV.filter((n) => isOwner || !n.owner);
   const { isDark, setTheme } = useUi();
   const { unread } = useNotifications();
   const initial = (user?.name || 'A').slice(0, 1).toUpperCase();
@@ -54,8 +46,8 @@ export function Layout() {
           <LogoFull width={196} />
         </button>
         <nav className="side-nav">
-          {SIDE_NAV.map(({ to, label, icon: Icon }) => (
-            <NavLink key={to} to={to} className={({ isActive }) => cx('side-link', (isActive || (to === '/hisobot' && /^\/(nasiya|naqd)/.test(loc.pathname))) && 'active', to === '/sell' && 'sell')}>
+          {sideNav.map(({ to, label, icon: Icon }) => (
+            <NavLink key={to} to={to} className={({ isActive }) => cx('side-link', (isActive || (to === '/hisobot' && /^\/(nasiya|naqd)/.test(loc.pathname))) && 'active')}>
               <Icon size={20} />
               <span>{label}</span>
               {to === '/clients' && overdue > 0 && <span className="nav-badge">{overdue}</span>}
@@ -82,7 +74,7 @@ export function Layout() {
             <div className="avatar accent sm">{initial}</div>
             <div className="min0 grow">
               <strong className="ellipsis">{user?.name || 'Profil'}</strong>
-              <span>{user?.role === 'manager' ? 'Menejer' : 'Egasi'} · Profil</span>
+              <span>{isOwner ? 'Egasi' : user?.position || 'Xodim'} · Profil</span>
             </div>
             <ChevronRight size={16} />
           </NavLink>
@@ -91,8 +83,8 @@ export function Layout() {
 
       <div className="main">
         <div className="topbar">
-          <button className="brand small" onClick={() => nav('/cars')}>
-            <LogoFull width={128} />
+          <button className="brand small topbar-brand" onClick={() => nav('/cars')} aria-label={BRAND}>
+            <LogoMonogram height={30} />
           </button>
           <div className="row gap-s">
             {loading && <Spinner />}
@@ -111,7 +103,9 @@ export function Layout() {
         {loadError && (
           <div className="load-error">
             <WifiOff size={18} />
-            <span className="grow">{loadError}</span>
+            <span className="grow">
+              {offlineAt ? `${rateLimited ? loadError : 'Server bilan aloqa yo‘q (internet yoki server)'}. Oxirgi saqlangan ma’lumot ko‘rsatilmoqda (${formatDateTime(new Date(offlineAt).toISOString())}). O‘zgartirish uchun aloqa kerak.` : loadError}
+            </span>
             <Button size="sm" variant="soft" icon={<RefreshCw size={16} />} loading={loading} onClick={() => void reload()}>
               Qayta urinish
             </Button>
@@ -123,7 +117,7 @@ export function Layout() {
       </div>
 
       <nav className="bottom-nav">
-        {NAV.map(({ to, short, icon: Icon }) => (
+        {bottomNav.map(({ to, short, icon: Icon }) => (
           <NavLink key={to} to={to} className={({ isActive }) => cx('bottom-link', (isActive || (to === '/hisobot' && /^\/(nasiya|naqd)/.test(loc.pathname))) && 'active')}>
             <span className="bottom-icon">
               <Icon size={22} />

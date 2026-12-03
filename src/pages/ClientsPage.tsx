@@ -9,7 +9,7 @@ import { compactMoney, formatMoney, formatPhone } from '../lib/format';
 import { isPlan, matchesSale, saleCarTitle, saleStatusLabel, type SaleSummary } from '../lib/installment';
 import { isCashLike } from '../lib/legacy';
 import { plateText } from '../lib/plate';
-import { reminderSms, telHref } from '../lib/texts';
+import { publicDebtUrl, reminderSms, telHref } from '../lib/texts';
 import { useApp } from '../store/app';
 
 
@@ -209,8 +209,9 @@ function ClientRow({ sale, summary }: { sale: Sale; summary: SaleSummary }) {
 }
 
 function Debtors({ overdue, dueToday, total }: { overdue: Sale[]; dueToday: Sale[]; total: number }) {
-  const { summaryOf } = useApp();
+  const { summaryOf, settings, user } = useApp();
   const [sms, setSms] = useState<Sale | null>(null);
+  const dealership = settings?.dealershipName || user?.dealershipName || '';
   if (overdue.length === 0 && dueToday.length === 0)
     return <Empty icon={<CheckCircle2 size={32} />} title="Qarzdor yo‘q" message="Hamma mijozlar o‘z vaqtida to‘layapti" />;
 
@@ -240,7 +241,15 @@ function Debtors({ overdue, dueToday, total }: { overdue: Sale[]; dueToday: Sale
           </div>
         </>
       )}
-      {sms && <ShareModal title="SMS eslatma" text={reminderSms(sms, summaryOf(sms))} phone={sms.buyerPhone} phoneLabel="Mijoz" onClose={() => setSms(null)} />}
+      {sms && (
+        <ShareModal
+          title="Eslatma yuborish"
+          text={reminderSms(sms, summaryOf(sms), null, { dealership, link: sms.publicLink ? publicDebtUrl(sms.publicLink.token) : null })}
+          phone={sms.buyerPhone}
+          phoneLabel="Mijoz"
+          onClose={() => setSms(null)}
+        />
+      )}
     </div>
   );
 }
@@ -271,7 +280,7 @@ function DebtorCard({ sale, summary, onSms, today: isToday }: { sale: Sale; summ
           <span className="muted small">Telefon kiritilmagan</span>
         )}
         <Button size="sm" variant="ghost" icon={<MessageSquare size={16} />} onClick={onSms}>
-          SMS eslatma
+          Eslatma yuborish
         </Button>
       </div>
     </Card>

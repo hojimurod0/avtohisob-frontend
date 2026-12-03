@@ -48,7 +48,7 @@ export function validatePinfl(v: string): string | null {
 export function validateDocNumber(v: string): string | null {
   if (!v) return null;
   if (!/^[A-Z]{2}/.test(v)) return 'Seriya 2 ta lotin harfi bilan boshlanadi (masalan: AD)';
-  if (!/^[A-Z]{2}\d{7}$/.test(v)) return 'Karta raqami: 2 ta harf va 7 ta raqam (masalan: AD1234567)';
+  if (!/^[A-Z]{2}\d{7}$/.test(v)) return 'ID: 2 ta harf va 7 ta raqam (masalan: AD1234567)';
   return null;
 }
 

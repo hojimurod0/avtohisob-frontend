@@ -1,6 +1,6 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { CarFront, LineChart, ShieldCheck, Wallet } from 'lucide-react';
-import { errorText } from '../api/http';
+import { accessDeniedNotice, errorText, isRateLimited, waitText } from '../api/http';
 import { LogoFull } from '../components/Logo';
 import { Banner, Button, PhoneField } from '../components/ui';
 import { isValidPhone } from '../lib/format';
@@ -11,8 +11,26 @@ export default function LoginPage() {
   const [phone, setPhone] = useState('');
   const [pin, setPin] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Bloklangan / obunasi tugagan avtosalon sessiyasi yopilgan bo'lsa — sababini ko'rsatamiz.
+  const [error, setError] = useState<string | null>(() => accessDeniedNotice.get());
+  useEffect(() => accessDeniedNotice.clear(), []);
   const [touched, setTouched] = useState(false);
+  // 429 (PIN bloki yoki so'rovlar chegarasi): server aytgan vaqtgacha "Kirish" tugmasi yopiq, qolgan vaqt ko'rinadi.
+  const [lockedUntil, setLockedUntil] = useState<number | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!lockedUntil) return;
+    const t = setInterval(() => {
+      const n = Date.now();
+      setNow(n);
+      if (n >= lockedUntil) setLockedUntil(null);
+    }, 1000);
+    return () => clearInterval(t);
+  }, [lockedUntil]);
+  // Blok raqamga bog'liq: boshqa raqam kiritilsa tugma ochiladi.
+  useEffect(() => setLockedUntil(null), [phone]);
+  const lockLeft = lockedUntil ? Math.max(0, Math.ceil((lockedUntil - now) / 1000)) : 0;
+  const pinLocked = lockedUntil !== null && error !== null && /bloklandi|xato urinish/i.test(error);
 
   const phoneErr = touched && !isValidPhone(phone) ? 'Telefon raqamini to‘liq kiriting' : null;
   const pinErr = touched && !/^\d{4}$/.test(pin) ? 'Parol 4 xonali raqam' : null;
@@ -23,11 +41,19 @@ export default function LoginPage() {
     if (!isValidPhone(phone) || !/^\d{4}$/.test(pin)) return;
     setBusy(true);
     setError(null);
+    // Parallel so'rovlardan kechikib kelgan eski 403 xabari keyingi safar qayta chiqmasin.
+    accessDeniedNotice.clear();
     try {
       await login(phone, pin);
     } catch (err) {
       setError(errorText(err));
+      if (isRateLimited(err) && err.retryAfter > 0) {
+        setNow(Date.now());
+        setLockedUntil(Date.now() + err.retryAfter * 1000);
+      }
       setPin('');
+      // PIN tozalandi — server xabari ostida ortiqcha "4 xonali" xatosi chiqmasin.
+      setTouched(false);
     } finally {
       setBusy(false);
     }
@@ -86,9 +112,14 @@ export default function LoginPage() {
           </div>
 
           {error && <Banner tone="bad">{error}</Banner>}
+          {pinLocked && (
+            <p className="muted small">
+              Xavfsizlik uchun bu raqamga kirish vaqtincha to‘xtatildi va salon egasiga xabar yuborildi. PIN esdan chiqqan bo‘lsa — xodimga salon egasi, egasiga administrator tiklab beradi.
+            </p>
+          )}
 
-          <Button type="submit" block size="lg" loading={busy}>
-            Kirish
+          <Button type="submit" block size="lg" loading={busy} disabled={lockLeft > 0}>
+            {lockLeft > 0 ? `Kirish — ${waitText(lockLeft)}dan keyin` : 'Kirish'}
           </Button>
         </form>
       </section>
