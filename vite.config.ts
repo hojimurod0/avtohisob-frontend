@@ -2,7 +2,7 @@ import { defineConfig, loadEnv } from "vite";
 import react from "@vitejs/plugin-react";
 import type { Connect, Plugin } from "vite";
 
-// Mijozga ochiq qarz sahifasi /q/<token> — alohida q.html (diler ilovasi yuklanmaydi). Prod: vercel.json / nginx.
+// Mijozga ochiq qarz sahifasi /q/<token> — alohida q.html (diler ilovasi yuklanmaydi). Prod: nginx (backend repo: deploy/nginx).
 const toPublicPage: Connect.NextHandleFunction = (req, _res, next) => {
   const r = req as unknown as { url?: string };
   if (r.url && /^\/q\/[^/.?#]+\/?(\?.*)?$/.test(r.url)) r.url = "/q.html";

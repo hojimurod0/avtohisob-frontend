@@ -5,7 +5,7 @@
 //    yangi versiya yoki yangi logo chiqqanda eskisi qolib ketmaydi;
 //  - /assets/ ichidagi hash'li JS/CSS — avval kesh (nomi har buildda o'zgaradi);
 //  - yangi index.html olinganda unda ishlatilmaydigan eski /assets/ fayllari keshdan o'chiriladi.
-const CACHE = 'avtohisob-shell-v2';
+const CACHE = 'avtohisob-shell-v3';
 
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.add('/')).then(() => self.skipWaiting()));
@@ -50,6 +50,8 @@ self.addEventListener('fetch', (e) => {
   const url = new URL(req.url);
   if (req.method !== 'GET' || url.origin !== self.location.origin) return;
   if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/uploads/') || url.pathname === '/health') return;
+  // Admin panel (/admin) va ochiq qarz sahifasi (/q/) — boshqa HTML: ular ilova qobig'i o'rniga keshlanmasin.
+  if (url.pathname === '/admin' || url.pathname.startsWith('/admin/') || url.pathname.startsWith('/q/')) return;
 
   // Sahifa ochish (har qanday manzil — SPA): avval internet, bo'lmasa saqlangan qobiq.
   if (req.mode === 'navigate') {

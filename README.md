@@ -21,4 +21,9 @@ npm run build      # TypeScript tekshiruvi + dist/
 
 ## Tuzilma
 
-`src/api` (backend, mock) · `src/lib` (hisob-kitob: costs, installment, kassa, legacy) · `src/store` (holat) · `src/components` · `src/pages` · `deploy/` (nginx).
+`src/api` (backend, mock) · `src/lib` (hisob-kitob: costs, installment, kassa, legacy) · `src/store` (holat) · `src/components` · `src/pages`.
+
+## Serverga chiqarish
+
+`production` branch'ga push → GitHub Actions tekshiradi, build qiladi va serverga yuboradi (`.github/workflows/deploy.yml`).
+Server sozlash, nginx va to'liq qo'llanma — backend reposidagi `DEPLOY.md`.

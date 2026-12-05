@@ -1,82 +1,90 @@
-name: CI/CD & Vercel Deployment
+name: AvtoHisob veb CI/CD
 
+# Serverga FAQAT `production` branch chiqadi. PR (production ga) — faqat tekshiruv.
 on:
   push:
-    branches:
-      - main
-      - master
+    branches: [production]
   pull_request:
-    branches:
-      - main
-      - master
+    branches: [production]
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
-  validate:
-    name: Typecheck & Build
+  build:
+    name: Tekshiruv va build
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 20
-        uses: actions/setup-node@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
         with:
-          node-version: 20
-          cache: "npm"
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run TypeScript typecheck
-        run: npm run typecheck
-
-      - name: Build production bundle
-        run: npm run build
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+        env:
+          # API shu manzilning o'zida (nginx /api/ ni backendga uzatadi).
+          VITE_API_URL: /api/v1
+      - name: Zaif kutubxonalar (high va undan yuqori bo'lsa to'xtaydi)
+        run: npm audit --omit=dev --audit-level=high
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist
+          path: dist
+          retention-days: 7
 
   deploy:
-    name: Deploy to Vercel
-    needs: validate
+    name: Serverga deploy
+    needs: build
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/production'
     runs-on: ubuntu-latest
-    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    timeout-minutes: 10
+    concurrency:
+      group: avtohisob-web-production
+      cancel-in-progress: false
+
+    env:
+      SSH_HOST: ${{ secrets.SERVER_HOST }}
+      SSH_USER: ${{ secrets.SERVER_USER }}
+      SSH_PORT: ${{ secrets.SERVER_PORT || '22' }}
+      TARGET: ${{ secrets.WEB_PATH || '/var/www/avtohisob/web' }}
+
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Setup Node.js 20
-        uses: actions/setup-node@v4
+      - uses: actions/download-artifact@v4
         with:
-          node-version: 20
-          cache: "npm"
+          name: dist
+          path: dist
 
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Deploy to Vercel
-        uses: amondnet/vercel-action@v25
-        if: env.VERCEL_TOKEN != ''
-        with:
-          vercel-token: ${{ secrets.VERCEL_TOKEN }}
-          vercel-org-id: ${{ secrets.VERCEL_ORG_ID }}
-          vercel-project-id: ${{ secrets.VERCEL_PROJECT_ID }}
-          vercel-args: "--prod"
-          working-directory: ./
+      - name: SSH kalit
         env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
-
-      - name: Info if Vercel secrets not configured
-        if: env.VERCEL_TOKEN == ''
+          SSH_KEY: ${{ secrets.SERVER_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.SERVER_KNOWN_HOSTS }}
         run: |
-          echo "=========================================================================="
-          echo "INFO: VERCEL_TOKEN siri topilmadi."
-          echo "Agar GitHub repozitoriyingiz Vercel dashboardida to'g'ridan-to'g'ri ulangan bo'lsa,"
-          echo "Vercel har bir 'git push' da loyihani o'zi avtomatik re-deploy qiladi."
-          echo "Agar GitHub Actions orqali deploy qilishni istasangiz:"
-          echo "GitHub repozitoriy -> Settings -> Secrets and variables -> Actions ga:"
-          echo "  - VERCEL_TOKEN"
-          echo "  - VERCEL_ORG_ID"
-          echo "  - VERCEL_PROJECT_ID"
-          echo "qo'shing."
-          echo "=========================================================================="
-        env:
-          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          if [ -z "$SSH_HOST" ] || [ -z "$SSH_USER" ] || [ -z "$SSH_KEY" ]; then
+            echo "::error::SERVER_HOST, SERVER_USER, SERVER_SSH_KEY secretlari kiritilmagan (Settings → Secrets → Actions)"; exit 1
+          fi
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "$SSH_KEY" | tr -d '\r' > ~/.ssh/deploy && chmod 600 ~/.ssh/deploy
+          if [ -n "$KNOWN_HOSTS" ]; then printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
+          else ssh-keyscan -p "$SSH_PORT" -T 20 "$SSH_HOST" > ~/.ssh/known_hosts; fi
+
+      # Har versiya alohida papkaga yoziladi, `current` havolasi bir zumda almashadi. Oxirgi 5 tasi saqlanadi.
+      - name: Deploy
+        run: |
+          SSH="ssh -i $HOME/.ssh/deploy -p $SSH_PORT -o BatchMode=yes -o ConnectTimeout=20 $SSH_USER@$SSH_HOST"
+          REL="releases/$GITHUB_SHA-$GITHUB_RUN_ATTEMPT"
+          tar -C dist -czf - . | $SSH "set -eu; mkdir -p '$TARGET/$REL'; tar -xzf - -C '$TARGET/$REL'"
+          $SSH "bash -s -- '$TARGET' '$REL'" <<'REMOTE'
+          set -euo pipefail
+          cd "$1"
+          test -s "$2/index.html"
+          touch "$2"
+          ln -sfn "$2" current.tmp
+          mv -Tf current.tmp current
+          ls -1dt releases/*/ | tail -n +6 | xargs -r rm -rf
+          echo "Faol versiya: $(readlink current)"
+          REMOTE
