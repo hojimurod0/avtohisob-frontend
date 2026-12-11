@@ -33,11 +33,15 @@ interface AppState {
   cars: Car[];
   sales: Sale[];
   payments: Payment[];
+  /** M-1: bekor qilingan sotuvlar — faqat ko'rish va kassa (to'lovlar tarixi, qaytarish) uchun. */
+  cancelledSales: Sale[];
   settings: Settings | null;
   cashReport: CashReport | null;
   stock: Car[];
   carById: (id: string) => Car | undefined;
   saleById: (id: string) => Sale | undefined;
+  /** Bekor qilingan sotuv (M-1: shartnoma sahifasida qaytarilgan/ushlab qolingan ko'rinadi). */
+  cancelledSaleById: (id: string) => Sale | undefined;
   saleOfCar: (carId: string) => Sale | undefined;
   paymentsOf: (saleId: string) => Payment[];
   summaryOf: (s: Sale) => SaleSummary;
@@ -68,6 +72,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const [cars, setCars] = useState<Car[]>([]);
   const [sales, setSales] = useState<Sale[]>([]);
   const [payments, setPayments] = useState<Payment[]>([]);
+  const [cancelledSales, setCancelledSales] = useState<Sale[]>([]);
   const [settings, setSettings] = useState<Settings | null>(null);
   const [cashReport, setCashReport] = useState<CashReport | null>(null);
   const [loading, setLoading] = useState(false);
@@ -97,6 +102,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCars([]);
     setSales([]);
     setPayments([]);
+    setCancelledSales([]);
     setSettings(null);
     setCashReport(null);
     setExpenses({});
@@ -110,6 +116,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setCars(snap.cars);
     setSales(snap.sales);
     setPayments(snap.payments);
+    setCancelledSales(snap.cancelledSales ?? []);
     setSettings(snap.settings);
     setCashReport(snap.cashReport);
     setExpenses(snap.expenses ?? {});
@@ -141,6 +148,11 @@ export function AppProvider({ children }: { children: ReactNode }) {
         const me = await repo.me().catch(() => null);
         if (me && !stale()) setUser(me);
       }
+      else if (userRef.current.role !== 'staff') {
+        // Obuna holati (tugashiga qolgan kunlar) har yangilanishda serverdan — faqat login paytida emas.
+        const me = await repo.me().catch(() => null);
+        if (me && !stale() && me.subscription !== undefined) setUser((u) => (u && u.id === me.id ? { ...u, subscription: me.subscription } : u));
+      }
       setCars(data.cars.map(withSellerInfo));
       // V2: shu brauzerda qolgan eski sotuvchi ma'lumotlarini serverga bir marta ko'chiramiz (fonda).
       if (API_V2)
@@ -156,6 +168,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         }
       setSales(data.sales.map(withLegacyInfo));
       setPayments(data.payments);
+      setCancelledSales(data.cancelledSales ?? []);
       setCashReport(report);
       if (st) setSettings(st);
       setLoadError(null);
@@ -224,9 +237,9 @@ export function AppProvider({ children }: { children: ReactNode }) {
   // Ma'lumot o'zgargach (internet bor paytda) oxirgi nusxani saqlab boramiz — internetsiz ko'rish uchun.
   useEffect(() => {
     if (status !== 'ready' || !user || !user.id || offlineAt !== null || !lastLoaded) return;
-    const t = window.setTimeout(() => void saveSnapshot({ savedAt: lastLoaded, user, cars, sales, payments, settings, cashReport, expenses }), 1500);
+    const t = window.setTimeout(() => void saveSnapshot({ savedAt: lastLoaded, user, cars, sales, payments, cancelledSales, settings, cashReport, expenses }), 1500);
     return () => window.clearTimeout(t);
-  }, [status, user, cars, sales, payments, settings, cashReport, expenses, lastLoaded, offlineAt]);
+  }, [status, user, cars, sales, payments, cancelledSales, settings, cashReport, expenses, lastLoaded, offlineAt]);
 
   // Kun almashganda (sahifa ochiq qolgan bo'lsa) bugungi kassa hisobotini qayta olamiz.
   const firstDay = useRef(day);
@@ -320,6 +333,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
   const derived = useMemo(() => {
     const carMap = new Map(cars.map((c) => [c.id, c]));
     const saleMap = new Map(sales.map((s) => [s.id, s]));
+    const cancelledMap = new Map(cancelledSales.map((s) => [s.id, s]));
     const saleByCar = new Map(sales.map((s) => [s.carId, s]));
     const paysBySale = new Map<string, Payment[]>();
     for (const p of payments) (paysBySale.get(p.saleId) ?? paysBySale.set(p.saleId, []).get(p.saleId)!).push(p);
@@ -346,13 +360,14 @@ export function AppProvider({ children }: { children: ReactNode }) {
       stock: cars.filter((c) => c.status === 'stock').sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
       carById: (id: string) => carMap.get(id),
       saleById: (id: string) => saleMap.get(id),
+      cancelledSaleById: (id: string) => cancelledMap.get(id),
       saleOfCar: (carId: string) => saleByCar.get(carId),
       paymentsOf: (saleId: string) => paysBySale.get(saleId) ?? [],
       summaryOf,
       overdueSales,
       dueTodaySales,
     };
-  }, [cars, sales, payments, day, expenses]);
+  }, [cars, sales, cancelledSales, payments, day, expenses]);
 
   const value: AppState = {
     repo,
@@ -367,6 +382,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
     cars,
     sales,
     payments,
+    cancelledSales,
     settings,
     cashReport,
     ...derived,

@@ -16,6 +16,7 @@ export function mockPublicSale(token: string): PublicSale | null {
     saleDate: sale.saleDate,
     price: sale.price,
     downPayment: sale.downPayment,
+    downPaymentLeft: s.unpaidShortfall,
     schedule: s.schedule.map((i) => ({ number: i.number, dueDate: i.dueDate, amount: i.amount, paid: i.covered, left: i.left, status: i.state })),
     paidTotal: s.paid,
     remaining: s.remaining,

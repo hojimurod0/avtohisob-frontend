@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Bell, BellRing, ChevronRight, Maximize2, Minimize2, Moon, RefreshCw, Sun, WifiOff } from 'lucide-react';
+import { Bell, BellRing, ChevronRight, Maximize2, Minimize2, Moon, RefreshCw, Sun, TimerReset, WifiOff } from 'lucide-react';
 import { NAV, SIDE_NAV } from './navItems';
 import { BRAND } from '../lib/brand';
 import { LogoFull, LogoMonogram } from './Logo';
@@ -9,6 +9,7 @@ import { useNotifications } from '../store/notifications';
 import { useUi } from '../store/ui';
 import { cx } from '../lib/format';
 import { formatDateTime } from '../lib/dates';
+import { subscriptionNotice } from '../lib/subscription';
 import { Button, IconButton, Spinner } from './ui';
 
 /** To'liq ekran rejimi (brauzer qo'llasa). Esc bilan chiqilsa ham holat yangilanadi. */
@@ -28,6 +29,7 @@ function useFullscreen() {
 }
 
 export function Layout() {
+  const notice = subscriptionNotice(useApp().user);
   const { overdueSales, user, loadError, loading, reload, offlineAt, isOwner, rateLimited } = useApp();
   const sideNav = SIDE_NAV.filter((n) => isOwner || !n.owner);
   const bottomNav = NAV.filter((n) => isOwner || !n.owner);
@@ -100,6 +102,12 @@ export function Layout() {
             </button>
           </div>
         </div>
+        {notice && (
+          <div className={cx('sub-bar', notice.tone)} role="status">
+            <TimerReset size={18} />
+            <span className="grow">{notice.text}</span>
+          </div>
+        )}
         {loadError && (
           <div className="load-error">
             <WifiOff size={18} />

@@ -23,6 +23,7 @@ export function mapPublicSale(j: Json): PublicSale {
     saleDate: str(j.sale_date).slice(0, 10),
     price: num(j.price),
     downPayment: num(j.down_payment),
+    downPaymentLeft: num(j.down_payment_left),
     schedule: (Array.isArray(j.schedule) ? (j.schedule as Json[]) : []).map((r) => ({
       number: num(r.number),
       dueDate: str(r.due_date).slice(0, 10),

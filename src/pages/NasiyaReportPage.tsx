@@ -3,6 +3,10 @@
 // karta ostida — tanlangan oyning to'lovlar jadvali (shu sahifaning o'zida, boshqa sahifa ochilmaydi).
 // 200+ mijoz bo'lsa ham chalkashmasin: qidiruv, holat bo'yicha filtr, ro'yxat qismlab ochiladi.
 // Nasiya: oy kiritilgan barcha shartnomalar (1 oylik bo'lsa ham). Naqd — Naqd hisobotda.
+// BL-01: kassaga tushgan nasiya pullari (oyma-oy, shu oy) va "sotildi" soni serverdan (`GET /reports/profit`:
+// `by_month[].plan_received`, `cash.plan_sales`). Reja/qoldiq, ko'chadagi pul, kechikkanlar va boshlang'ich to'lov
+// ulushi — ilovadagi ma'lumotdan (BL-02/BL-03 doirasi). Tanlangan oy to'lovlari ro'yxati va uning summasi ham
+// ilovadan (serverdagi oy jamidan farq qilsa — izoh). Server javob bermasa — hammasi ilovada (zaxira).
 import { useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { AlertTriangle, Banknote, Car as CarIcon, ChevronDown, ChevronRight, ChevronUp, Coins, HandCoins, Wallet } from 'lucide-react';
@@ -13,10 +17,13 @@ import { SimpleBars, type BarItem } from '../components/SimpleBars';
 import { Avatar, Button, Card, PageHeader, Pill, ReportPageSkeleton, SearchBox, Segmented, Stat } from '../components/ui';
 import { formatDate, formatMonthYear, monthKey, monthShort, today } from '../lib/dates';
 import { compactMoney, formatMoney, som } from '../lib/format';
+import { refundsByMonth } from '../lib/saleCancel';
 import { effectiveAmount, KIND_LABEL, matchesSale, saleCarTitle } from '../lib/installment';
 import { computeCash, receivedByMonth as receivedPerMonth, reportWindow, type DueRow } from '../lib/kassa';
 import { isCashLike } from '../lib/legacy';
+import { monthRange } from '../lib/profitReport';
 import { useApp } from '../store/app';
+import { rowsDifferFromServer, rowsVsServerNote, useProfitReport } from '../store/profitReport';
 
 type Status = 'late' | 'today' | 'wait' | 'paid' | 'closed';
 type Filter = 'all' | 'unpaid' | 'paid';
@@ -34,7 +41,7 @@ const PAGE = 30;
 
 
 export default function NasiyaReportPage() {
-  const { sales, stock, summaryOf, paymentsOf, loading, lastLoaded } = useApp();
+  const { sales, cancelledSales, stock, summaryOf, paymentsOf, loading, lastLoaded } = useApp();
 
   const nav = useNavigate();
   const t = today();
@@ -48,12 +55,29 @@ export default function NasiyaReportPage() {
   const tableRef = useRef<HTMLDivElement>(null);
 
   const plan = useMemo(() => sales.filter((s) => !isCashLike(s)), [sales]);
+  // M-1: bekor qilingan nasiyalar — to'lovlari kassa tarixida, qaytarilgani bekor qilingan oyda chiqim.
+  const planCancelled = useMemo(() => cancelledSales.filter((s) => !isCashLike(s)), [cancelledSales]);
+  const refunds = useMemo(() => refundsByMonth(planCancelled), [planCancelled]);
   // Server kassasi (hamma sotuv) aralashmasin — null: faqat nasiya shartnomalari bo'yicha hisob.
   const cash = useMemo(() => computeCash(plan, summaryOf, paymentsOf, null, t), [plan, summaryOf, paymentsOf, t]);
-  const soldThisMonth = plan.filter((s) => monthKey(s.saleDate) === current).length;
+  // Server hisoboti: butun davr (oylar tushumi, jami nasiya soni) + shu oy (tushum, sotildi). null — zaxira (ilovadagi hisob).
+  const allTime = useProfitReport({});
+  const thisMonth = useProfitReport(monthRange(current));
+  const srvAll = allTime.source === 'server' ? allTime.report : null;
+  const srvMonth = thisMonth.source === 'server' && !thisMonth.stale ? thisMonth.report : null;
+  const soldThisMonth = srvMonth ? srvMonth.cash.planSales.soldCount : plan.filter((s) => monthKey(s.saleDate) === current).length;
+  const collectedThisMonth = srvMonth ? srvMonth.cash.planSales.received : cash.collectedThisMonth;
+  const paidThisMonthCount = srvMonth ? srvMonth.cash.planSales.paymentsCount : cash.thisMonthPaid.length;
 
-  // Har oy kassaga amalda tushgan nasiya puli (qaysi oy uchun bo'lishidan qat'i nazar).
-  const receivedByMonth = useMemo(() => receivedPerMonth(plan, paymentsOf), [plan, paymentsOf]);
+  // Har oy kassaga amalda tushgan nasiya puli (qaysi oy uchun bo'lishidan qat'i nazar): jami — serverdan,
+  // shundan boshlang'ich to'lovlar ulushi — ilovadan (serverda bu bo'linish yo'q).
+  const receivedByMonth = useMemo(() => {
+    const local = receivedPerMonth(plan, paymentsOf);
+    if (!srvAll) return local;
+    const m = new Map<string, { total: number; down: number }>();
+    for (const x of srvAll.byMonth) if (x.planReceived) m.set(x.month, { total: x.planReceived, down: Math.min(local.get(x.month)?.down ?? 0, x.planReceived) });
+    return m;
+  }, [plan, paymentsOf, srvAll]);
 
   // Karusel va diagramma bir xil oylarni ko'rsatadi: bu oydan 5 oy oldin — 6 oy keyin (bor oylar).
   const months = useMemo(() => reportWindow(cash.timeline, current), [cash, current]);
@@ -103,9 +127,13 @@ export default function NasiyaReportPage() {
   );
 
   const received = useMemo(() => {
-    const items = plan.flatMap((sale) => paymentsOf(sale.id).filter((p) => !p.isVoided && monthKey(p.date) === month).map((p) => ({ sale, p, amount: effectiveAmount(p) })));
-    return { items: items.sort((a, b) => b.p.date.localeCompare(a.p.date)), sum: items.reduce((a, x) => a + x.amount, 0) };
-  }, [plan, paymentsOf, month]);
+    const items = [...plan, ...planCancelled].flatMap((sale) => paymentsOf(sale.id).filter((p) => !p.isVoided && monthKey(p.date) === month).map((p) => ({ sale, p, amount: effectiveAmount(p) })));
+    // Ro'yxat summasi — ro'yxatdagi to'lovlar yig'indisi; server oy jami farq qilsa — ro'yxat ostida izoh.
+    const refund = refunds.get(month) ?? 0;
+    const sum = items.reduce((a, x) => a + x.amount, 0) - refund;
+    const differs = rowsDifferFromServer(srvAll ? (receivedByMonth.get(month)?.total ?? 0) : null, sum);
+    return { items: items.sort((a, b) => b.p.date.localeCompare(a.p.date)), sum, refund, differs };
+  }, [plan, planCancelled, refunds, paymentsOf, month, srvAll, receivedByMonth]);
 
   // Tanlangan oydan oldingi oylarda to'lanmay qolgan qarzlar.
   const older = useMemo(() => cash.overdueRows.filter((r) => monthKey(r.due) < month).sort((a, b) => a.due.localeCompare(b.due)), [cash, month]);
@@ -131,7 +159,7 @@ export default function NasiyaReportPage() {
 
       <div className="grid stats-3">
         <Stat label="Bugungi tushum" value={som(cash.collectedToday)} sub={cash.todayCount ? `${cash.todayCount} ta to‘lov` : 'Hali to‘lov yo‘q'} tone="ok" icon={<Banknote size={18} />} />
-        <Stat label="Shu oy tushdi" value={som(cash.collectedThisMonth)} sub={`${cash.thisMonthPaid.length} ta to‘lov`} tone="ok" icon={<Coins size={18} />} />
+        <Stat label="Shu oy tushdi" value={som(collectedThisMonth)} sub={`${paidThisMonthCount} ta to‘lov`} tone="ok" icon={<Coins size={18} />} />
         <Stat
           label="Kechikkan to‘lovlar"
           value={som(cash.overdue)}
@@ -228,7 +256,7 @@ export default function NasiyaReportPage() {
           )}
 
           <Card>
-            <Toggle open={showReceived} onClick={() => setShowReceived((v) => !v)} title={`${formatMonthYear(month)} — kassaga tushgan pullar`} hint="Shu oyda olingan nasiya to‘lovlari (oldingi oylar qarzi uchun berilgani ham)" value={`${formatMoney(received.sum)}`} tone="ok" />
+            <Toggle open={showReceived} onClick={() => setShowReceived((v) => !v)} title={`${formatMonthYear(month)} — kassaga tushgan pullar`} hint={`Shu oyda olingan nasiya to‘lovlari (oldingi oylar qarzi uchun berilgani ham)${received.refund > 0 ? ` · mijozga qaytarildi −${formatMoney(received.refund)}` : ''}`} value={`${formatMoney(received.sum)}`} tone="ok" />
             {showReceived &&
               (received.items.length === 0 ? (
                 <p className="muted small" style={{ paddingTop: 10 }}>
@@ -252,6 +280,11 @@ export default function NasiyaReportPage() {
                   )}
                 />
               ))}
+            {received.differs && (
+              <p className="muted small" style={{ paddingTop: 10, margin: 0 }}>
+                {rowsVsServerNote('Ro‘yxat')}
+              </p>
+            )}
           </Card>
         </div>
 
@@ -272,7 +305,7 @@ export default function NasiyaReportPage() {
               <button type="button" onClick={() => nav('/clients?tab=plan')}>
                 <Wallet size={18} />
                 <span>Jami nasiya</span>
-                <b>{plan.length}</b>
+                <b>{srvAll ? srvAll.cash.planSales.soldCount : plan.length}</b>
               </button>
             </div>
           </Card>

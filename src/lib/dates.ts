@@ -43,6 +43,41 @@ export function addMonths(d: DateStr, months: number): DateStr {
   return toDateStr(new Date(first.getFullYear(), first.getMonth(), Math.min(day, lastDay)));
 }
 
+/** Oydagi kunlar soni (`month1` 1..12). */
+export function daysInMonth(year: number, month1: number): number {
+  if (month1 === 2) return (year % 4 === 0 && year % 100 !== 0) || year % 400 === 0 ? 29 : 28;
+  return month1 === 4 || month1 === 6 || month1 === 9 || month1 === 11 ? 30 : 31;
+}
+
+/** `d` oyidan `months` oy keyingi oyning `day`-kuni (oy qisqa bo'lsa — oxirgi kuni). */
+export function monthDayClamped(d: DateStr, months: number, day: number): DateStr {
+  const [y, m] = parts(d);
+  const idx = m - 1 + months;
+  const ty = y + Math.floor(idx / 12);
+  const tm = (((idx % 12) + 12) % 12) + 1;
+  return `${ty}-${pad(tm)}-${pad(Math.min(day, daysInMonth(ty, tm)))}`;
+}
+
+/**
+ * Nasiyaning oylik to'lov kuni (O-7) — backend `helpers/due-dates.ts` va mobil `dates.dart` bilan bir xil:
+ * birinchi sana yo'q → sotuv kuni; birinchi sana sotuv kunining qisqa oyga qisilgani (31.01 → 28.02) → sotuv kuni;
+ * aks holda → birinchi sananing kuni.
+ */
+export function paymentDayOf(saleDate: DateStr, firstDue: DateStr | null | undefined): number {
+  const saleDay = parts(saleDate)[2];
+  if (!firstDue) return saleDay;
+  const [fy, fm, fd] = parts(firstDue);
+  return fd < saleDay && fd === daysInMonth(fy, fm) ? saleDay : fd;
+}
+
+/** Teng oylik jadval sanalari: birinchi sana oyidan har oy to'lov kuni bilan (31.01 → 28.02, 31.03, 30.04 …). */
+export function dueDates(saleDate: DateStr, firstDue: DateStr | null | undefined, months: number): DateStr[] {
+  if (!(months > 0)) return [];
+  const first = firstDue || addMonths(saleDate, 1);
+  const day = paymentDayOf(saleDate, firstDue);
+  return Array.from({ length: months }, (_, i) => monthDayClamped(first, i, day));
+}
+
 export function daysBetween(from: DateStr, to: DateStr): number {
   const [a1, a2, a3] = parts(from);
   const [b1, b2, b3] = parts(to);

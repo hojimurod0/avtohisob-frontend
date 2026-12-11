@@ -8,6 +8,8 @@ export interface Snapshot {
   cars: Car[];
   sales: Sale[];
   payments: Payment[];
+  /** M-1: bekor qilingan sotuvlar (eski nusxada yo'q bo'lishi mumkin). */
+  cancelledSales?: Sale[];
   settings: Settings | null;
   cashReport: CashReport | null;
   expenses: Record<string, Expense[]>;

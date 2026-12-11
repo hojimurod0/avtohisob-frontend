@@ -293,6 +293,11 @@ small, .small { font-size: 14px; }
 .banner.ok { background: var(--ok-bg); color: var(--ok); }
 .banner.warn { background: var(--warn-bg); color: var(--warn); }
 .banner.bad { background: var(--bad-bg); color: var(--bad); }
+.sub-bar { display: flex; align-items: center; gap: 10px; padding: 10px 32px; font-size: 14px; font-weight: 600; }
+.sub-bar svg { flex-shrink: 0; }
+@media (max-width: 1023px) { .sub-bar { padding: 10px 16px; } }
+.sub-bar.warn { background: var(--warn-bg); color: var(--warn); }
+.sub-bar.bad { background: var(--bad-bg); color: var(--bad); }
 .banner.muted { background: var(--track); color: var(--muted); }
 .empty { text-align: center; padding: 56px 16px; display: flex; flex-direction: column; align-items: center; gap: 10px; }
 .empty-icon { width: 72px; height: 72px; border-radius: 22px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); margin-bottom: 4px; }
@@ -631,7 +636,7 @@ input[type='date'].input { padding-right: 8px; }
 
 /* ---------- Print (shartnoma) ---------- */
 @media print {
-  .sidebar, .topbar, .bottom-nav, .sticky-actions, .page-header .header-actions, .action-list, .mock-strip, .load-error, .toasts, .icon-btn { display: none !important; }
+  .sidebar, .topbar, .bottom-nav, .sticky-actions, .page-header .header-actions, .action-list, .mock-strip, .load-error, .sub-bar, .toasts, .icon-btn { display: none !important; }
   .main { margin: 0; padding: 0; }
   .content { padding: 0; max-width: none; }
   .card { box-shadow: none; border-color: #ccc; break-inside: avoid; }
@@ -1378,3 +1383,9 @@ input[type='date'].input { padding-right: 8px; }
 .photo-loading { display: block; width: 100%; height: 100%; min-height: 60px; }
 .card.link-card { display: flex; align-items: center; gap: 14px; }
 .public-link-input { font-size: 13px; margin-bottom: 10px; text-overflow: ellipsis; }
+
+/* BL-01: yangi davr hisoboti serverdan kelguncha — oldingisi xira ko'rinadi. */
+.is-stale {
+  opacity: 0.55;
+  transition: opacity 0.15s;
+}

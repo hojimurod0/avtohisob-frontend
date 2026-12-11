@@ -64,8 +64,8 @@ export default function SellPage() {
   );
 
   const schedule = useMemo(
-    () => (isPlan ? plannedSchedule(plan, months, firstDue) : []),
-    [plan, months, firstDue, isPlan],
+    () => (isPlan ? plannedSchedule(plan, months, firstDue, saleDate) : []),
+    [plan, months, firstDue, saleDate, isPlan],
   );
 
   // Sana maydonida noto'g'ri sana yozilgan bo'lsa (masalan 31.02.2026), forma eski sana bilan ketib qolmasin.

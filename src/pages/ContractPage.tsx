@@ -1,28 +1,31 @@
 import { useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { AlertTriangle, ArrowLeft, Ban, CalendarClock, Car as CarIcon, CheckCircle2, MessageSquare, Phone, Printer, Send, Share2, Undo2, Wallet } from 'lucide-react';
-import type { Payment } from '../api/types';
+import { AlertTriangle, ArrowLeft, Ban, CalendarClock, Car as CarIcon, CheckCircle2, MessageSquare, Pencil, Phone, Printer, Send, Share2, Undo2, Wallet } from 'lucide-react';
+import type { Payment, Sale } from '../api/types';
 import { CancelSaleDialog, VoidDialog } from '../components/ContractDialogs';
 import { PassportCard } from '../components/PassportCard';
 import { PublicLinkCard } from '../components/PublicLinkCard';
 import { ReceivePayment } from '../components/ReceivePayment';
+import { SaleEditModal } from '../components/SaleEditModal';
 import { ShareModal } from '../components/ShareModal';
 import { Banner, Button, Card, ContractSkeleton, Empty, IconButton, KV, PageHeader, Pill, PlateBadge, Progress } from '../components/ui';
 import { formatDate, today } from '../lib/dates';
 import { formatMoney, formatPhone } from '../lib/format';
+import { cancelLine } from '../lib/saleCancel';
 import { effectiveAmount, initialDownPaid, isPlan, KIND_LABEL, METHOD_LABEL, saleStatusLabel, STATE_LABEL, type ScheduleItem } from '../lib/installment';
 import { accountantSaleText, fullContractText, publicDebtUrl, reminderSms, telHref } from '../lib/texts';
 import { BRAND } from '../lib/brand';
 import { useApp } from '../store/app';
 
-type Dialog = 'pay' | 'reminder' | 'contract' | 'accountant' | 'cancel' | { void: Payment } | null;
+type Dialog = 'pay' | 'reminder' | 'contract' | 'accountant' | 'cancel' | 'edit' | { void: Payment } | null;
 
 export default function ContractPage() {
   const { saleId = '' } = useParams();
-  const { saleById, carById, summaryOf, paymentsOf, isOwner, settings, user, loading, lastLoaded } = useApp();
+  const { saleById, cancelledSaleById, carById, summaryOf, paymentsOf, isOwner, settings, user, loading, lastLoaded } = useApp();
   const nav = useNavigate();
   const [dialog, setDialog] = useState<Dialog>(null);
-  const sale = saleById(saleId);
+  // M-1: bekor qilingan sotuv ham ochiladi (qaytarilgan / ushlab qolingan, to'lovlar tarixi) — faqat ko'rish.
+  const sale = saleById(saleId) ?? cancelledSaleById(saleId);
 
   if (!sale) {
     if (loading && !lastLoaded) return <ContractSkeleton />;
@@ -39,6 +42,7 @@ export default function ContractPage() {
   const payments = paymentsOf(sale.id);
   const plan = isPlan(sale);
   const st = saleStatusLabel(sale, s);
+  const cancelled = sale.status === 'cancelled';
   const dealer = settings?.dealershipName || user?.dealershipName || BRAND;
   const currentMonth = today().slice(0, 7);
 
@@ -65,7 +69,7 @@ export default function ContractPage() {
                 <span>Qo‘ng‘iroq</span>
               </a>
             )}
-            {!s.isClosed && (
+            {!cancelled && !s.isClosed && (
               <Button icon={<Wallet size={18} />} onClick={() => setDialog('pay')}>
                 To‘lovni qabul qilish
               </Button>
@@ -76,7 +80,10 @@ export default function ContractPage() {
 
       <div className="split contract-split">
         <div className="stack">
-          {/* Asosiy raqamlar */}
+          {/* Asosiy raqamlar (M-1: bekor qilinganda — to'langan / qaytarilgan / ushlab qolingan) */}
+          {cancelled ? (
+            <CancelledCard sale={sale} paid={s.paid} />
+          ) : (
           <Card className={`debt-hero ${s.isOverdue ? 'bad' : s.isClosed ? 'ok' : ''}`}>
             <div className="debt-grid">
               <div>
@@ -117,14 +124,15 @@ export default function ContractPage() {
               </div>
             )}
           </Card>
+          )}
 
           {/* Oyma-oy jadval */}
-          {plan && (
+          {plan && !cancelled && (
             <Card>
               <h3 className="section-title">Oyma-oy to‘lovlar</h3>
               {s.unpaidShortfall > 0 && (
-                <Banner tone="bad">
-                  Boshlang‘ich to‘lovdan qoldiq: <b>{formatMoney(s.unpaidShortfall)}</b>
+                <Banner tone="warn">
+                  Boshlang‘ich to‘lov: <b>qisman</b> olingan, qoldig‘i <b>{formatMoney(s.unpaidShortfall)}</b> (kechikkan emas, qoldiqqa kiradi)
                 </Banner>
               )}
               <div className="schedule">
@@ -157,7 +165,7 @@ export default function ContractPage() {
                       </span>
                       {p.isVoided && <span className="t-bad small">Bekor qilingan{p.voidReason ? `: ${p.voidReason}` : ''}</span>}
                     </div>
-                    {isOwner && !p.isVoided && p.kind === 'installment' && (
+                    {isOwner && !cancelled && !p.isVoided && p.kind === 'installment' && (
                       <IconButton label="To‘lovni bekor qilish" onClick={() => setDialog({ void: p })}>
                         <Undo2 size={16} />
                       </IconButton>
@@ -201,12 +209,12 @@ export default function ContractPage() {
             </div>
           </Card>
 
-          <PassportCard sale={sale} />
+          {!cancelled && <PassportCard sale={sale} />}
 
-          {plan && <PublicLinkCard sale={sale} dealership={dealer === BRAND ? '' : dealer} />}
+          {plan && !cancelled && <PublicLinkCard sale={sale} dealership={dealer === BRAND ? '' : dealer} />}
 
           <Card className="action-list">
-            {!s.isClosed && plan && (
+            {!cancelled && !s.isClosed && plan && (
               <button type="button" onClick={() => setDialog('reminder')}>
                 <MessageSquare size={18} /> Eslatma yuborish
               </button>
@@ -225,7 +233,12 @@ export default function ContractPage() {
                 <CarIcon size={18} /> Mashina sahifasi
               </button>
             )}
-            {isOwner && (
+            {isOwner && sale.status !== 'cancelled' && (
+              <button type="button" onClick={() => setDialog('edit')}>
+                <Pencil size={18} /> Tahrirlash
+              </button>
+            )}
+            {isOwner && !cancelled && (
               <button type="button" className="danger" onClick={() => setDialog('cancel')}>
                 <Ban size={18} /> Sotuvni bekor qilish
               </button>
@@ -246,9 +259,48 @@ export default function ContractPage() {
       )}
       {dialog === 'contract' && <ShareModal title="Shartnomani ulashish" text={fullContractText(sale, s, car)} phone={sale.buyerPhone} phoneLabel="Mijoz" onClose={() => setDialog(null)} />}
       {dialog === 'accountant' && <ShareModal title="Hisobchiga yuborish" text={accountantSaleText(sale, s, dealer, car)} phone={settings?.accountantPhone} phoneLabel="Hisobchi" onClose={() => setDialog(null)} />}
-      {dialog === 'cancel' && <CancelSaleDialog saleId={sale.id} buyer={sale.buyerName} onClose={() => setDialog(null)} />}
+      {dialog === 'edit' && <SaleEditModal sale={sale} payments={payments} summary={s} onClose={() => setDialog(null)} />}
+      {dialog === 'cancel' && <CancelSaleDialog saleId={sale.id} buyer={sale.buyerName} paid={s.paid} legacy={!!sale.legacy} onClose={() => setDialog(null)} />}
       {dialog && typeof dialog === 'object' && 'void' in dialog && <VoidDialog payment={dialog.void} onClose={() => setDialog(null)} />}
     </div>
+  );
+}
+
+/** M-1: bekor qilingan sotuv — to'langan, mijozga qaytarilgan va ushlab qolingan pul. */
+function CancelledCard({ sale, paid }: { sale: Sale; paid: number }) {
+  const c = sale.cancel;
+  const known = !!c && c.refundAmount !== null;
+  return (
+    <Card className="debt-hero bad">
+      {known && (
+        <div className="debt-grid">
+          <div>
+            <span>To‘langan</span>
+            <b>{formatMoney(paid)}</b>
+          </div>
+          <div>
+            <span>Qaytarildi</span>
+            <b className="t-bad">{formatMoney(c!.refundAmount!)}</b>
+          </div>
+          <div>
+            <span>Ushlab qolindi</span>
+            <b className="t-ok">{formatMoney(c!.keptAmount)}</b>
+          </div>
+        </div>
+      )}
+      <Banner tone="bad" icon={<Ban size={18} />}>
+        <b>{cancelLine(c)}</b>
+        {c && (c.refundDate || c.by || c.reason) && (
+          <span className="small">
+            {' '}
+            ({[c.refundDate && formatDate(c.refundDate), c.by && `bekor qildi: ${c.by}`, c.reason && `sababi: ${c.reason}`].filter(Boolean).join(' · ')})
+          </span>
+        )}
+      </Banner>
+      <p className="muted small" style={{ margin: 0 }}>
+        {known ? 'Qarz va kechikish yo‘q. To‘lovlar tarixda qoladi; qaytarilgan summa bekor qilingan kuni kassadan chiqim.' : 'Qarz va kechikish yo‘q.'}
+      </p>
+    </Card>
   );
 }
 

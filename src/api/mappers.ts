@@ -1,7 +1,7 @@
 // Server JSON (snake_case) → ilova obyektlari (camelCase).
 import { dateOnly, today } from '../lib/dates';
 import { formatUzPlate } from '../lib/plate';
-import type { AppNotification, AppUser, Car, CreatedBy, PublicLink, StaffMember, CarPhoto, CashReport, Expense, Payment, PaymentKind, PaymentMethod, Sale, Settings, Overhead } from './types';
+import type { AppNotification, AppUser, Car, CreatedBy, PublicLink, StaffMember, CarPhoto, CashReport, Expense, Payment, PaymentKind, PaymentMethod, ProfitCashBucket, ProfitFigures, ProfitMonth, ProfitReport, Sale, SaleCancel, Settings, Overhead, Subscription } from './types';
 
 type Json = Record<string, unknown>;
 
@@ -140,6 +140,21 @@ export function mapSale(j: Json): Sale {
       : null,
     createdBy: mapCreatedBy(j.created_by),
     publicLink: mapPublicLink(j.public_link),
+    cancel: mapSaleCancel(j.cancel),
+  };
+}
+
+/** M-1: `cancel` bloki (faqat bekor qilingan sotuvda). */
+export function mapSaleCancel(v: unknown): SaleCancel | null {
+  const c = obj(v);
+  if (!c) return null;
+  return {
+    cancelledAt: c.cancelled_at ? str(c.cancelled_at) : null,
+    reason: str(c.reason),
+    refundAmount: numOrNull(c.refund_amount),
+    refundDate: dateOnly(c.refund_date),
+    keptAmount: num(c.kept_amount),
+    by: c.by ? str(c.by) : null,
   };
 }
 
@@ -176,7 +191,18 @@ export function mapUser(j: Json): AppUser {
     role: str(u.role) === 'staff' || str(u.role) === 'manager' ? 'staff' : 'owner',
     dealershipName: str(u.dealership_name ?? obj(u.dealership)?.name),
     position: str(u.position) || undefined,
+    subscription: mapSubscription('subscription' in j ? j.subscription : u.subscription),
   };
+}
+
+/** `subscription: { paid_until, days_left }`; `null` — muddatsiz; yo'q/yaroqsiz — `undefined`. */
+export function mapSubscription(v: unknown): Subscription | null | undefined {
+  if (v === null) return null;
+  const s = obj(v);
+  if (!s) return undefined;
+  const paidUntil = str(s.paid_until).slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(paidUntil)) return undefined;
+  return { paidUntil, daysLeft: Math.max(0, Math.floor(num(s.days_left))) };
 }
 
 export const mapSettings = (j: Json): Settings => ({
@@ -239,3 +265,56 @@ export const mapCarPhoto = (j: Json): CarPhoto => ({
   url: str(j.url),
   position: num(j.position),
 });
+
+const mapProfitFigures = (j: Json): ProfitFigures => ({
+  salesCount: num(j.sales_count),
+  knownCount: num(j.known_count),
+  unknownCount: num(j.unknown_count),
+  revenue: num(j.revenue),
+  knownRevenue: num(j.known_revenue),
+  purchase: num(j.purchase),
+  carExpenses: num(j.car_expenses),
+  cost: num(j.cost),
+  grossProfit: num(j.gross_profit),
+  overheads: num(j.overheads),
+  overheadsCount: num(j.overheads_count),
+  expensesTotal: num(j.expenses_total),
+  cancelKept: num(j.cancel_kept),
+  cancelCount: num(j.cancel_count),
+  netProfit: num(j.net_profit),
+});
+
+const mapCashBucket = (v: unknown): ProfitCashBucket => {
+  const o = obj(v) ?? {};
+  return { received: num(o.received), refunded: num(o.refunded), paymentsCount: num(o.payments_count), soldCount: num(o.sold_count) };
+};
+
+export const mapProfitMonth = (j: Json): ProfitMonth => ({
+  month: str(j.month).slice(0, 7),
+  ...mapProfitFigures(j),
+  cashReceived: num(j.cash_received),
+  planReceived: num(j.plan_received),
+  refunded: num(j.refunded),
+});
+
+/** `GET /reports/profit` (BL-01). Javob obyekt bo'lmasa — xato (sahifa zaxira hisobga o'tadi). */
+export function mapProfitReport(j: unknown): ProfitReport {
+  const r = obj(j);
+  if (!r || !('net_profit' in r)) throw new Error('Foyda hisoboti noto‘g‘ri formatda');
+  const cash = obj(r.cash) ?? {};
+  const stock = obj(r.stock_expenses) ?? {};
+  const months = Array.isArray(r.by_month) ? (r.by_month as unknown[]).map(obj).filter((m): m is Json => !!m) : [];
+  return {
+    from: dateOnly(r.from),
+    to: dateOnly(r.to),
+    currency: str(r.currency) || 'USD',
+    ...mapProfitFigures(r),
+    legacyCount: num(r.legacy_count),
+    cash: { received: num(cash.received), paymentsCount: num(cash.payments_count), refunded: num(cash.refunded), refundsCount: num(cash.refunds_count), cashSales: mapCashBucket(cash.cash_sales), planSales: mapCashBucket(cash.plan_sales) },
+    stockExpenses: { amount: num(stock.amount), carsCount: num(stock.cars_count) },
+    byMonth: months
+      .map(mapProfitMonth)
+      .filter((m) => /^\d{4}-\d{2}$/.test(m.month))
+      .sort((a, b) => a.month.localeCompare(b.month)),
+  };
+}

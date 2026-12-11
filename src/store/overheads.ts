@@ -9,6 +9,8 @@ export function useOverheads(_owner?: string) {
   const { repo, status } = useApp();
   const { toast } = useUi();
   const [list, setList] = useState<Overhead[]>([]);
+  /** Qo'shilgan/o'chirilgan sari oshadi — foyda hisobotini serverdan qayta so'rash uchun (BL-01). */
+  const [rev, setRev] = useState(0);
   const listRef = useRef(list);
   listRef.current = list;
 
@@ -31,6 +33,7 @@ export function useOverheads(_owner?: string) {
     async (o: Omit<Overhead, 'id'>) => {
       const saved = await repo.addOverhead(o);
       setList((l) => sorted([saved, ...l]));
+      setRev((r) => r + 1);
     },
     [repo],
   );
@@ -42,6 +45,7 @@ export function useOverheads(_owner?: string) {
       setList((l) => l.filter((o) => o.id !== id));
       try {
         await repo.deleteOverhead(id);
+        setRev((r) => r + 1);
         return true;
       } catch (e) {
         setList(before);
@@ -52,5 +56,5 @@ export function useOverheads(_owner?: string) {
     [repo, toast],
   );
 
-  return useMemo(() => ({ list, add, remove }), [list, add, remove]);
+  return useMemo(() => ({ list, rev, add, remove }), [list, rev, add, remove]);
 }

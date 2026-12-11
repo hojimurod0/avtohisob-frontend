@@ -112,9 +112,12 @@ export default function PublicDebtPage({ token }: { token: string }) {
         <section className="q-card">
           <h2>To‘lov jadvali</h2>
           {d.downPayment > 0 && (
-            <div className="q-row">
+            <div className={`q-row${d.downPaymentLeft > 0 ? ' partial' : ''}`}>
               <span className="q-num">0</span>
-              <span className="q-grow">Boshlang‘ich to‘lov</span>
+              <span className="q-grow">
+                Boshlang‘ich to‘lov
+                {d.downPaymentLeft > 0 && <small> · qisman, qoldig‘i {formatMoney(d.downPaymentLeft)}</small>}
+              </span>
               <b>{formatMoney(d.downPayment)}</b>
             </div>
           )}

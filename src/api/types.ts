@@ -1,6 +1,8 @@
 // Ilova ichidagi ma'lumot turlari (camelCase). Server JSON (snake_case) mappers.ts da shularga aylanadi.
 // ID lar — serverdagi UUID satrlar. Sanalar — "YYYY-MM-DD" satr (vaqt zonasi siljishi bo'lmasin).
 
+import type { SaleEditPatch } from '../lib/saleEdit';
+
 export type ID = string;
 /** "YYYY-MM-DD" */
 export type DateStr = string;
@@ -16,6 +18,14 @@ export interface AppUser {
   dealershipName: string;
   /** Xodim lavozimi (faqat matn: "Menejer", "Sotuvchi"). */
   position?: string;
+  /** Obuna: tugash sanasi (YYYY-MM-DD) va qolgan kunlar. `null` — muddatsiz; `undefined` — server yubormagan. */
+  subscription?: Subscription | null;
+}
+
+export interface Subscription {
+  paidUntil: DateStr;
+  /** Tugash kunigacha qolgan kunlar (Toshkent sanasi): 0 — oxirgi kun. */
+  daysLeft: number;
 }
 
 /** Kim kiritgani (sotuv, to'lov). Eski yozuvlarda — null. */
@@ -144,6 +154,20 @@ export interface Overhead {
 }
 
 export type SaleType = 'cash' | 'plan';
+
+/**
+ * M-1: bekor qilingan sotuv. To'lovlar tarixda qoladi; `refundAmount` — mijozga qaytarilgan (bekor qilingan kuni
+ * kassadan chiqim), `keptAmount` — ushlab qolingan (to'langan − qaytarilgan, shu kuni daromad).
+ * Eski bekor qilishda (to'lovlari void) va avvalgi sotuvda `refundAmount` null.
+ */
+export interface SaleCancel {
+  cancelledAt: string | null;
+  reason: string;
+  refundAmount: number | null;
+  refundDate: DateStr | null;
+  keptAmount: number;
+  by: string | null;
+}
 export type SaleStatus = 'active' | 'closed' | 'cancelled';
 
 export interface Sale {
@@ -182,6 +206,8 @@ export interface Sale {
   createdBy?: CreatedBy | null;
   /** Mijozga ochiq qarz havolasi (bo'lsa). */
   publicLink?: PublicLink | null;
+  /** M-1: faqat bekor qilingan sotuvda — qaytarilgan / ushlab qolingan. */
+  cancel?: SaleCancel | null;
 }
 
 export type PaymentKind = 'down' | 'installment' | 'cash';
@@ -278,6 +304,74 @@ export interface CashReport {
   months: { month: DateStr; amount: number; count: number }[];
 }
 
+/**
+ * BL-01: davr foydasi (`GET /reports/profit`). Qoidalar serverda: davr — sotuv sanasi bo'yicha, bekor qilingan va
+ * avvalgi (legacy) sotuvlar foydaga kirmaydi, olingan narxi yo'q sotuv — "noma'lum" (foyda hisoblanmaydi).
+ */
+export interface ProfitFigures {
+  /** Davrda sotilgan (bekor qilinmagan, avvalgi emas) mashinalar. */
+  salesCount: number;
+  /** Tannarxi ma'lum (foydasi hisoblangan) sotuvlar. */
+  knownCount: number;
+  /** Olingan narxi kiritilmagan sotuvlar — foydaga kirmaydi. */
+  unknownCount: number;
+  /** Barcha sanalgan sotuvlar narxi (noma'lumlari bilan). */
+  revenue: number;
+  /** "Sotildi" — tannarxi ma'lum sotuvlar narxi. */
+  knownRevenue: number;
+  /** "Olindi" — olingan narx. */
+  purchase: number;
+  /** Sotilgan mashinalarga qilingan xarajatlar (ta'mir, hujjat...). */
+  carExpenses: number;
+  /** purchase + carExpenses. */
+  cost: number;
+  /** Sotuv foydasi = knownRevenue − cost. */
+  grossProfit: number;
+  /** Umumiy (biznes) xarajatlar. */
+  overheads: number;
+  overheadsCount: number;
+  /** "Xarajatlar" = carExpenses + overheads. */
+  expensesTotal: number;
+  /** M-1: bekor qilingan sotuvlardan ushlab qolingan pul (bekor qilingan kuni). */
+  cancelKept: number;
+  cancelCount: number;
+  /** Sof foyda = grossProfit − overheads + cancelKept. */
+  netProfit: number;
+}
+
+export interface ProfitMonth extends ProfitFigures {
+  /** "YYYY-MM" */
+  month: string;
+  /** Shu oy naqdga o'xshash sotuvlardan kassaga tushgan pul (to'lov sanasi bo'yicha). */
+  cashReceived: number;
+  /** Shu oy nasiya sotuvlardan kassaga tushgan pul. */
+  planReceived: number;
+  /** M-1: shu oy mijozlarga qaytarilgan (cash/planReceived undan keyingi sof). */
+  refunded: number;
+}
+
+export interface ProfitCashBucket {
+  /** Sof kassa: to'lovlar − qaytarilgan (M-1). */
+  received: number;
+  refunded: number;
+  paymentsCount: number;
+  /** Davrda sotilganlar (avvalgilar bilan, bekor qilinmagan). */
+  soldCount: number;
+}
+
+export interface ProfitReport extends ProfitFigures {
+  from: DateStr | null;
+  to: DateStr | null;
+  currency: string;
+  /** Davrdagi avvalgi sotuvlar — foydaga kirmaydi. */
+  legacyCount: number;
+  cash: { received: number; paymentsCount: number; refunded: number; refundsCount: number; cashSales: ProfitCashBucket; planSales: ProfitCashBucket };
+  /** Ombordagi mashinalar xarajatlari (olingan narxsiz) — davrga bog'liq emas. */
+  stockExpenses: { amount: number; carsCount: number };
+  /** Faqat faoliyat bo'lgan oylar, o'sish tartibida (bo'sh oylar yo'q — klient 0 bilan to'ldiradi). */
+  byMonth: ProfitMonth[];
+}
+
 export interface AppNotification {
   id: string;
   title: string;
@@ -296,8 +390,11 @@ export interface NotificationPage {
 
 export interface DataSnapshot {
   cars: Car[];
+  /** Bekor qilinmagan sotuvlar. */
   sales: Sale[];
   payments: Payment[];
+  /** M-1: bekor qilingan sotuvlar (ko'rish, kassa tarixi va qaytarishlar uchun). */
+  cancelledSales?: Sale[];
 }
 
 /** Backend bilan ishlash interfeysi: jonli server (remote.ts) yoki sinov rejimi (mock.ts). */
@@ -311,6 +408,8 @@ export interface Repository {
 
   loadAll(): Promise<DataSnapshot>;
   getCashReport(date: DateStr): Promise<CashReport | null>;
+  /** BL-01: davr foydasi va kassa tushumi (faqat egasi). from/to kiradi; ikkalasi yo'q — butun davr. Xatoda tashlaydi. */
+  getProfitReport(from?: DateStr, to?: DateStr): Promise<ProfitReport>;
 
   saveCar(car: CarDraft): Promise<Car>;
   deleteCar(id: ID): Promise<void>;
@@ -339,8 +438,11 @@ export interface Repository {
 
   createSale(d: SaleDraft): Promise<ID>;
   createLegacySale(d: LegacySaleDraft): Promise<ID>;
-  cancelSale(saleId: ID, reason: string): Promise<void>;
+  /** M-1: `refundAmount` — mijozga qaytarilgan (0 … to'langan); berilmasa server hammasini qaytarilgan deb oladi. */
+  cancelSale(saleId: ID, reason: string, refundAmount?: number): Promise<void>;
   updatePassport(saleId: ID, number: string, pinfl: string): Promise<Sale>;
+  /** Shartnomani tuzatish (faqat egasi): faqat o'zgargan maydonlar; to'lovlar saqlanadi, jadval qayta hisoblanadi. */
+  updateSale(saleId: ID, patch: SaleEditPatch): Promise<Sale>;
   uploadPassportPhoto(saleId: ID, side: 'front' | 'back', file: File): Promise<void>;
   addPayment(p: PaymentDraft): Promise<{ receiptNumber: string }>;
   voidPayment(paymentId: ID, reason: string): Promise<void>;

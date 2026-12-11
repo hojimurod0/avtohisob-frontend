@@ -1,14 +1,14 @@
 // Shartnoma sahifasi oynalari: to'lovni bekor qilish va sotuvni bekor qilish.
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { AlertTriangle } from 'lucide-react';
 import { errorText } from '../api/http';
 import type { Payment } from '../api/types';
 import { formatDate } from '../lib/dates';
 import { formatMoney } from '../lib/format';
+import { keptOf, refundError } from '../lib/saleCancel';
 import { useApp } from '../store/app';
 import { useUi } from '../store/ui';
-import { Banner, Button, Modal, TextField } from './ui';
+import { Banner, Button, Modal, MoneyField, TextField } from './ui';
 
 export function VoidDialog({ payment, onClose }: { payment: Payment; onClose: () => void }) {
   const { repo, reload } = useApp();
@@ -59,20 +59,26 @@ export function VoidDialog({ payment, onClose }: { payment: Payment; onClose: ()
   );
 }
 
-export function CancelSaleDialog({ saleId, buyer, onClose }: { saleId: string; buyer: string; onClose: () => void }) {
+/**
+ * M-1: bekor qilish — to'lovlar tarixda qoladi; "Mijozga qaytarilgan summa" (standart — hammasi, 0 … to'langan)
+ * bekor qilingan kuni kassadan chiqim, qolgani ushlab qolingan daromad. Avvalgi sotuv — tuzatish (O-1).
+ */
+export function CancelSaleDialog({ saleId, buyer, paid, legacy = false, onClose }: { saleId: string; buyer: string; paid: number; legacy?: boolean; onClose: () => void }) {
   const { repo, reload } = useApp();
   const { toast } = useUi();
-  const nav = useNavigate();
   const [reason, setReason] = useState('');
+  const [refund, setRefund] = useState(paid);
   const [busy, setBusy] = useState(false);
+  const err = legacy ? null : refundError(paid, refund);
   const submit = async () => {
     if (reason.trim().length < 3) return toast('Sababini yozing (kamida 3 ta belgi)', true);
+    if (err) return toast(err, true);
     setBusy(true);
     try {
-      await repo.cancelSale(saleId, reason.trim());
+      await repo.cancelSale(saleId, reason.trim(), legacy ? undefined : refund);
       await reload();
-      toast('Sotuv bekor qilindi, mashina omborga qaytdi');
-      nav('/clients', { replace: true });
+      toast(legacy ? 'Avvalgi sotuv bekor qilindi' : 'Sotuv bekor qilindi, mashina omborga qaytdi');
+      onClose();
     } catch (e) {
       toast(errorText(e), true);
       setBusy(false);
@@ -87,15 +93,35 @@ export function CancelSaleDialog({ saleId, buyer, onClose }: { saleId: string; b
           <Button variant="ghost" onClick={onClose}>
             Yo‘q
           </Button>
-          <Button variant="danger" loading={busy} onClick={() => void submit()}>
+          <Button variant="danger" loading={busy} disabled={!!err} onClick={() => void submit()}>
             Sotuvni bekor qilish
           </Button>
         </>
       }
     >
-      <Banner tone="bad" icon={<AlertTriangle size={18} />}>
-        {buyer} bilan shartnoma bekor qilinadi, barcha to‘lovlar bekor qilingan deb belgilanadi va mashina omborga qaytadi.
-      </Banner>
+      {legacy ? (
+        <Banner tone="bad" icon={<AlertTriangle size={18} />}>
+          {buyer} bilan avvalgi (tarixdan kiritilgan) sotuv bekor qilinadi: to‘lovlari kassadan chiqadi, mashina ombordan ham olib tashlanadi. To‘g‘ri ma’lumot bilan qayta kiritishingiz mumkin.
+        </Banner>
+      ) : (
+        <>
+          <Banner tone="bad" icon={<AlertTriangle size={18} />}>
+            {buyer} bilan shartnoma bekor qilinadi va mashina omborga qaytadi. To‘lovlar tarixda qoladi; qaytarilgan summa bugun kassadan chiqim bo‘ladi.
+          </Banner>
+          <MoneyField
+            label="Mijozga qaytarilgan summa"
+            required
+            value={refund}
+            onChange={setRefund}
+            error={err}
+            hint={
+              <>
+                To‘langan: <b>{formatMoney(paid)}</b> · ushlab qolinadi: <b>{formatMoney(keptOf(paid, refund))}</b>
+              </>
+            }
+          />
+        </>
+      )}
       <TextField label="Sababi" required value={reason} onChange={setReason} placeholder="Masalan: mijoz qaytardi" />
     </Modal>
   );

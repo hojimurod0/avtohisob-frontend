@@ -1,10 +1,12 @@
 // Sinov rejimi (`npm run dev:mock`): serversiz, brauzer xotirasidagi namunaviy ma'lumotlar bilan.
 // Dizayn va sahifalarni internet/serversiz tekshirish uchun. Ishlab chiqarishda ishlatilmaydi.
-import { isPurchase } from '../lib/costs';
+import { isPurchase, saleProfit } from '../lib/costs';
 import { today } from '../lib/dates';
 import { formatMoney, phoneDigits, toApiPhone } from '../lib/format';
-import { calculatePlan, summarizeSale } from '../lib/installment';
+import { calculatePlan, effectiveAmount, summarizeSale } from '../lib/installment';
+import { formFromPatch, previewSaleEdit, validateSaleEdit } from '../lib/saleEdit';
 import { carPlatePayload, formatUzPlate, normalizePlate } from '../lib/plate';
+import { localProfitReport } from '../lib/profitReport';
 import { AppError, FORBIDDEN_FOR_STAFF_TEXT } from './http';
 import { load, paymentRow, save } from './mockSeed';
 import type { AppNotification, AppUser, Car, CarPhoto, CreatedBy, Overhead, Repository, Sale, StaffMember } from './types';
@@ -145,11 +147,37 @@ export function createMockRepository(): Repository {
     loadAll: async () => {
       // Server kabi (v3): xodim ham individual tannarx va foydani ko'radi; pul maydonlari xarajatlardan hisoblanadi.
       const cars = db.cars.map(withMoney);
-      return delay({ cars, sales: db.sales.filter((s) => s.status !== 'cancelled').map((s) => ({ ...s })), payments: [...db.payments] }, 250);
+      return delay(
+        {
+          cars,
+          sales: db.sales.filter((s) => s.status !== 'cancelled').map((s) => ({ ...s })),
+          payments: [...db.payments],
+          cancelledSales: db.sales.filter((s) => s.status === 'cancelled').map((s) => ({ ...s })),
+        },
+        250,
+      );
     },
     getCashReport: async () => {
       ownerOnly();
       return null;
+    },
+    getProfitReport: async (from, to) => {
+      ownerOnly();
+      // Sinov rejimi: server qoidalari bilan bir xil zaxira hisob (lib/profitReport.ts).
+      const cars = new Map(db.cars.map((c) => [c.id, withMoney(c)]));
+      const expensesOf = (carId: string) => db.expenses.filter((e) => e.carId === carId);
+      const stock = db.cars.filter((c) => c.status === 'stock').map((c) => expensesOf(c.id).filter((e) => !isPurchase(e)).reduce((a, e) => a + e.amount, 0));
+      const report = localProfitReport(
+        {
+          sales: db.sales,
+          profitOf: (s) => saleProfit(s, cars.get(s.carId), cars.has(s.carId) ? expensesOf(s.carId) : undefined),
+          paymentsOf: (saleId) => db.payments.filter((p) => p.saleId === saleId),
+          overheads: db.overheads ?? [],
+          stockExpenses: { amount: stock.reduce((a, x) => a + x, 0), carsCount: stock.filter((x) => x > 0).length },
+        },
+        { from, to },
+      );
+      return delay(report);
     },
 
     async saveCar(d) {
@@ -274,17 +302,54 @@ export function createMockRepository(): Repository {
       commit();
       return delay(s.id);
     },
-    async cancelSale(saleId) {
+    async cancelSale(saleId, reason, refundAmount) {
       ownerOnly();
       const s = sale(saleId);
+      if (s.status === 'cancelled') throw new AppError('Sotuv allaqachon bekor qilingan', 409, [], 'SALE_ALREADY_CANCELLED');
+      // Server (M-1) kabi: to'lovlar saqlanadi, qaytarilgan summa sotuvda; avvalgi sotuv — tuzatish (O-1).
+      const paid = db.payments.filter((p) => p.saleId === saleId && !p.isVoided).reduce((a, p) => a + effectiveAmount(p), 0);
+      const refund = s.legacy ? null : refundAmount ?? paid;
+      if (refund !== null && (refund < 0 || refund > paid)) throw new AppError(`Qaytarilgan summa ${formatMoney(paid)} dan oshmasligi kerak`, 400, [], 'REFUND_EXCEEDS_PAID');
       s.status = 'cancelled';
       s.publicLink = null; // sotuv bekor qilinsa havola ishlamaydi
-      const c = db.cars.find((x) => x.id === s.carId);
-      if (c) c.status = 'stock';
-      db.payments.forEach((p) => {
-        if (p.saleId === saleId) Object.assign(p, { isVoided: true, voidReason: 'Sotuv bekor qilindi' });
-      });
+      s.cancel = {
+        cancelledAt: new Date().toISOString(),
+        reason,
+        refundAmount: refund,
+        refundDate: refund === null ? null : today(),
+        keptAmount: refund === null ? 0 : paid - refund,
+        by: author().name,
+      };
+      const ci = db.cars.findIndex((x) => x.id === s.carId);
+      if (s.legacy) {
+        db.payments.forEach((p) => {
+          if (p.saleId === saleId) Object.assign(p, { isVoided: true, voidReason: 'Avvalgi sotuv bekor qilindi' });
+        });
+        if (ci >= 0) db.cars.splice(ci, 1); // server: deleted_at — ombordan yashiriladi
+      } else if (ci >= 0) db.cars[ci].status = 'stock';
       commit();
+    },
+    async updateSale(saleId, patch) {
+      ownerOnly();
+      const s = sale(saleId);
+      if (s.status === 'cancelled') throw new AppError('Bekor qilingan sotuvni tahrirlab boʻlmaydi', 409, [], 'SALE_CANCELLED');
+      const pays = db.payments.filter((p) => p.saleId === saleId);
+      const form = formFromPatch(s, patch);
+      const err = Object.values(validateSaleEdit(s, form, pays))[0];
+      if (err) throw new AppError(err, 422);
+      const res = previewSaleEdit(s, form, pays);
+      Object.assign(s, res.sale, { buyerName: form.buyerName.trim(), buyerPhone: toApiPhone(form.phone) });
+      const kept = new Set(res.payments.map((p) => p.id));
+      pays.forEach((p) => {
+        if (!p.isVoided && !kept.has(p.id)) Object.assign(p, { isVoided: true, voidReason: 'Shartnoma tahrirlandi' });
+      });
+      for (const np of res.payments) {
+        const old = pays.find((p) => p.id === np.id);
+        if (old) old.amount = np.amount;
+        else db.payments.push({ ...paymentRow(db, saleId, s.saleDate, np.amount, np.kind), createdBy: author() });
+      }
+      commit();
+      return delay({ ...s });
     },
     async updatePassport(saleId, number, pinfl) {
       const s = sale(saleId);
@@ -320,6 +385,8 @@ export function createMockRepository(): Repository {
     async voidPayment(id, reason) {
       ownerOnly();
       const p = db.payments.find((x) => x.id === id);
+      if (p && db.sales.find((s) => s.id === p.saleId)?.status === 'cancelled')
+        throw new AppError('Sotuv bekor qilingan — uning toʻlovlarini oʻzgartirib boʻlmaydi', 409, [], 'SALE_CANCELLED');
       if (p) Object.assign(p, { isVoided: true, voidReason: reason, voidedAt: new Date().toISOString() });
       commit();
     },

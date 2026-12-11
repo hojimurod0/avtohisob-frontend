@@ -6,7 +6,7 @@ import { ArrowLeft, Info, Save, Shuffle } from 'lucide-react';
 import { errorText } from '../api/http';
 import type { DateStr } from '../api/types';
 import { Banner, Button, DateField, IconButton, MoneyField, NumberField, PageHeader, PhoneField, PlateField, TextField, useDateErrors } from '../components/ui';
-import { addMonths, formatDate, formatMonthYear, monthKey, today } from '../lib/dates';
+import { addMonths, formatDate, formatMonthYear, monthDayClamped, monthKey, paymentDayOf, today } from '../lib/dates';
 import { formatMoney, isValidPhone, phoneDigits } from '../lib/format';
 import { splitEvenly } from '../lib/legacy';
 import { COLOR_MAX, MILEAGE_DIGITS, mileageInput, parseMileage, validateColor, validateMileage } from '../lib/carExtras';
@@ -51,7 +51,8 @@ export default function LegacyFormPage() {
   const remainder = Math.max(0, price - down);
   const isPlan = months > 0 && remainder > 0;
   const firstDue = firstDueRaw ?? addMonths(saleDate, 1);
-  const dueOf = (i: number) => addMonths(firstDue, i);
+  // Har oy shartnomaning to'lov kuni bilan (31.01 → 28.02, 31.03 …), backend bilan bir xil (O-7).
+  const dueOf = (i: number) => monthDayClamped(firstDue, i, paymentDayOf(saleDate, firstDue));
 
   // Muddat yoki qoldiq o'zgarsa — oylar qayta teng bo'linadi (qo'lda o'zgartirish mumkin).
   useEffect(() => {

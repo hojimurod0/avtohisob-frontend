@@ -9,6 +9,8 @@ export interface PublicSale {
   saleDate: string;
   price: number;
   downPayment: number;
+  /** Boshlang'ich to'lovdan hali olinmagan qism ("qisman", kechikkan emas); 0 — to'liq olingan. */
+  downPaymentLeft: number;
   schedule: { number: number; dueDate: string; amount: number; paid: number; left: number; status: PublicInstallmentStatus }[];
   paidTotal: number;
   remaining: number;

@@ -21,6 +21,7 @@ import {
   unreadCountOf,
   mapOverhead,
   mapPayment,
+  mapProfitReport,
   mapPublicLink,
   mapSale,
   mapSettings,
@@ -87,10 +88,12 @@ export function createRemoteRepository(
         http.getAll("/sales", { status: "all" }),
         http.getAll("/payments", { from: "2000-01-01", to: "2100-12-31" }),
       ]);
+      const all = sales.map(mapSale);
       return {
         cars: cars.map(mapCar),
-        sales: sales.map(mapSale).filter((s) => s.status !== "cancelled"),
+        sales: all.filter((s) => s.status !== "cancelled"),
         payments: payments.map(mapPayment),
+        cancelledSales: all.filter((s) => s.status === "cancelled"),
       };
     },
 
@@ -100,6 +103,14 @@ export function createRemoteRepository(
       } catch {
         return null; // sahifa o'zi hisoblaydi
       }
+    },
+
+    async getProfitReport(from, to) {
+      const q = new URLSearchParams();
+      if (from) q.set("from", from);
+      if (to) q.set("to", to);
+      const qs = q.toString();
+      return mapProfitReport(await http.get(`/reports/profit${qs ? `?${qs}` : ""}`));
     },
 
     async saveCar(car) {
@@ -320,8 +331,15 @@ export function createRemoteRepository(
       return String(created.id ?? "");
     },
 
-    async cancelSale(saleId, reason) {
-      await http.post(`/sales/${enc(saleId)}/cancel`, { reason });
+    async cancelSale(saleId, reason, refundAmount) {
+      await http.post(`/sales/${enc(saleId)}/cancel`, {
+        reason,
+        ...(refundAmount !== undefined ? { refund_amount: Math.round(refundAmount) } : {}),
+      });
+    },
+
+    async updateSale(saleId, patch) {
+      return mapSale(mapOf(await http.patch(`/sales/${enc(saleId)}`, patch)));
     },
 
     async updatePassport(saleId, number, pinfl) {
