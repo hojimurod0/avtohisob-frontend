@@ -73,6 +73,6 @@ describe('yon menyu', () => {
   it('"Avvalgi mashinalar" bandi yo‘q (sahifa Mashinalar tepasidagi tugmadan ochiladi)', () => {
     expect(SIDE_NAV.some((n) => (n.to as string) === '/legacy' || n.label.includes('Avvalgi'))).toBe(false);
     expect(NAV.some((n) => (n.to as string) === '/legacy')).toBe(false);
-    expect(SIDE_NAV.map((n) => n.to)).toEqual(['/cars', '/clients', '/hisobot', '/foyda', '/saqlash']);
+    expect(SIDE_NAV.map((n) => n.to)).toEqual(['/cars', '/clients', '/hisobot', '/foyda', '/call', '/saqlash']);
   });
 });

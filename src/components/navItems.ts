@@ -1,4 +1,4 @@
-import { Car, Database, TrendingUp, Users, Wallet } from 'lucide-react';
+import { Car, Database, Phone, TrendingUp, Users, Wallet } from 'lucide-react';
 
 // Pastki menyu (telefon) — 4 ta tugma (sotish mashina kartasidan); `short` — pastki menyudagi qisqa nom.
 // Hisobot ikkiga bo'lingan: Nasiya va Naqd. "Avvalgi mashinalar" faqat Mashinalar sahifasi tepasidagi tugmada (yon menyuda emas).
@@ -12,5 +12,7 @@ export const NAV = [
 
 export const SIDE_NAV = [
   ...NAV,
+  // Qo'ng'iroq bo'limi hali tayyor emas — sahifa "Jarayonda" deb ko'rsatadi.
+  { to: '/call', label: 'Qo‘ng‘iroq', short: 'Qo‘ng‘iroq', icon: Phone, owner: false },
   { to: '/saqlash', label: 'Ma’lumotlarni saqlash', short: 'Saqlash', icon: Database, owner: true },
 ] as const;

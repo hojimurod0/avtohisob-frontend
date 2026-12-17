@@ -22,6 +22,7 @@ import ProfitPage from './pages/ProfitPage';
 import BackupPage from './pages/BackupPage';
 import ReportAllPage from './pages/ReportAllPage';
 import StaffPage from './pages/StaffPage';
+import CallPage from './pages/CallPage';
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
@@ -85,6 +86,7 @@ export default function App() {
           <Route path="legacy" element={owner(<LegacyPage />)} />
           <Route path="legacy/new" element={owner(<LegacyFormPage />)} />
           <Route path="report/*" element={<Navigate to="/nasiya" replace />} />
+          <Route path="call" element={<CallPage />} />
           <Route path="notifications" element={<NotificationsPage />} />
           <Route path="settings" element={<SettingsPage />} />
           <Route path="xodimlar" element={owner(<StaffPage />)} />
